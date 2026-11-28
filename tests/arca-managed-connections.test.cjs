@@ -1,0 +1,6 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{client}=require('../arca.js');
+const pending={preparation_enabled:false,configuration_enabled:false,document_types:[],completion_enabled:false,completion_mode:'OFF',reconciliation_enabled:true,history_only:true,can_send:false,runtime_enabled:false};
+function make(cap){const calls=[];const api=client({db:{auth:{getSession:async()=>({data:{session:{access_token:'SYNTHETIC_SESSION'}}})}},apiOrigin:'https://fiscal.invalid',fetchImpl:async(url,opts)=>{calls.push([url,opts]);return {ok:true,json:async()=>cap}}});return {api,calls};}
+test('history-only capability cannot request another invoice or credit',async()=>{const {api,calls}=make(pending);await assert.rejects(api.requestAuthorization({saleRef:'SYNTHETIC'}),/deshabilitada/);await assert.rejects(api.creditPrepare({saleRef:'SYNTHETIC',reason:'MOTIVO DE PRUEBA'}),/deshabilitadas/);assert(calls.every(([url])=>url.endsWith('/capabilities')));});
+test('technical representative is server-supplied and is never copied as issuer',async()=>{const {api,calls}=make({...pending,technical_representative:'20000000001'});assert.equal((await api.capabilities()).technical_representative,'20000000001');assert(calls.every(([,opts])=>!opts.body));});

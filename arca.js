@@ -274,7 +274,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     }
     const primary=section('1. Datos fiscales del comercio','Son los cuatro datos que identifica y controla el perfil fiscal de VICORA.');
     const issuer=field(primary,'issuer','CUIT emisor · 11 números','text',null,'Ej.: 20XXXXXXXXX','Debe ser del propio comercio, sin guiones.');
-    const condition=field(primary,'condition','Condición frente al IVA',null,[['MONOTRIBUTO','Monotributista'],['RI','Responsable inscripto'],['EXENTO','Exento']],null,'Los tipos A/B/C se determinan luego con la condición verificada por ARCA.');
+    const condition=field(primary,'condition','Condición frente al IVA',null,[['MONOTRIBUTO','Monotributista'],['RI','Responsable inscripto'],['EXENTO','Exento']],null,'Los tipos A/B/C dependen de la condición fiscal revisada y los permisos comprobados.');
     const point=field(primary,'point','Punto de venta habilitado para Web Services','number',null,'Ej.: 4','No inventes ni reutilices un punto de Comprobantes en línea; debe estar habilitado para WSFE.');
     const representation=delegatedRepresentation(primary);
     const invoice=section('2. Datos para el comprobante','Se necesitan para completar y revisar la presentación de las facturas; algunos requisitos varían según el contribuyente.');
@@ -286,7 +286,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     const checklist=[
       'CUIT y condición fiscal reales del comercio',
       'Punto de venta habilitado para Factura Electrónica por Web Services (WSFE)',
-      'Certificado digital de producción y relación autorizada con el servicio wsfe',
+      'Certificado digital técnico de VICORA y relación autorizada con wsfe; el comercio no carga certificados ni claves privadas',
       'Delegación a la identidad técnica que corresponda, si es representación de terceros',
       'Número fiscal vigente de cada punto/tipo, a conciliar con ARCA antes de emitir'
     ];
@@ -529,6 +529,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     button.hidden=false;button.onclick=async()=>{
       const view=dialog('Configuración · Facturación electrónica');
       view.d.append(node('p','Opcional por comercio. Usá la identidad fiscal propia del comercio. Guardar no habilita emisión ni valida representación.'));
+      if(typeof capability.technical_representative==='string'&&/^[0-9]{11}$/.test(capability.technical_representative))view.d.append(node('p','En ARCA, delegá el servicio wsfe al representante técnico CUIT '+capability.technical_representative+'. VICORA debe aceptar la representación. El CUIT emisor y el punto de venta siguen siendo los de tu comercio. No compartas tu clave fiscal.')); 
       try{
         capability=await refresh();const registration=await api.enrollmentStatus();
         const labels={SIN_CONFIGURAR:'Sin configurar',PENDIENTE_VERIFICACION:'Pendiente de verificar ante ARCA',HABILITADO:'Emisor verificado',REQUIERE_REVALIDACION:'Necesita revalidación'};

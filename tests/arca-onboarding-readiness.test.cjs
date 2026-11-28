@@ -61,7 +61,7 @@ test('production availability comes from server capabilities without a hard-code
  const context={window:{}};vm.runInNewContext(cfg,context);
  const config=context.window.VICORA_ARCA_CONFIG;
  assert.equal(config.enabled,true);assert.equal(config.showSetup,true);assert.equal(new URL(config.apiOrigin).protocol,'https:');assert.equal(config.pilotBusiness,undefined);
- assert.ok(page.includes('arca.js?v=20261128-experiencia-fiscal-v1'));
+ assert.ok(page.includes('arca.js?v=20261128-conexiones-v2'));
  assert.ok(page.includes('arca.config.js?v=20261128-experiencia-fiscal-v1'));
  assert.doesNotMatch(code,/localStorage\.setItem\([^)]*(token|password|profile)/i);
  assert.ok(!code.includes('/v1/fiscal/emit'));
