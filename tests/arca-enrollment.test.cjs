@@ -56,7 +56,7 @@ test('HOMO approval, fake READY state or can_send spoofing never authorizes enro
 test('verification UI is only a gated admin option, never auto-emits or stores credentials',()=>{
   const js=fs.readFileSync(require.resolve('../arca.js'),'utf8');
   assert.ok(js.includes("role==='ADMINISTRADOR'"));
-  assert.ok(js.includes("Verificar permisos fiscales ARCA"));
+  assert.ok(js.includes("Verificar permisos con ARCA"));
   assert.ok(js.includes("password.value=''"));
   assert.ok(js.includes("signInWithPassword"));
   assert.doesNotMatch(js,/localStorage\.setItem\([^)]*(token|password|profile)/i);

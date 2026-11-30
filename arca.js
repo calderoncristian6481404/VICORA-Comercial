@@ -190,6 +190,8 @@ function fiscalStyle(){
  const style=node('style');style.id='vicoraFiscalStyle';style.textContent=`
  .vf-dialog{font-family:inherit;color:#19334f!important;background:#fff!important;border:1px solid #dbe5ef!important;border-radius:22px!important;padding:clamp(18px,3vw,30px)!important;box-shadow:0 24px 80px #102a4350;max-width:calc(100vw - 24px)!important;max-height:calc(100dvh - 32px)!important;overflow:auto!important;overflow-wrap:anywhere}
  .vf-dialog::backdrop{background:#0c203a99;backdrop-filter:blur(3px)}.vf-dialog h2{font-size:clamp(21px,4vw,27px);line-height:1.25;margin:0 0 18px}.vf-dialog h3{font-size:17px;margin:20px 0 10px}.vf-dialog p{line-height:1.6}.vf-dialog label{font-weight:600;font-size:14px}.vf-dialog input:not([type=checkbox]):not([type=hidden]),.vf-dialog select,.vf-dialog textarea{box-sizing:border-box;width:100%;min-height:46px;padding:11px 13px;border:1px solid #b9cada;border-radius:11px;background:#f9fbfd;color:#19334f;font:inherit;margin:8px 0 15px}.vf-dialog textarea{min-height:100px;resize:vertical}.vf-dialog button{min-height:46px;max-width:100%;padding:12px 17px;margin:6px 8px 6px 0;border:1px solid transparent;border-radius:12px;background:#1958ad;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:normal}.vf-dialog button{display:inline-flex;align-items:center;justify-content:center;gap:8px}.vf-dialog button svg{flex:none;width:18px;height:18px}.vf-dialog button:disabled{opacity:.55;cursor:wait}.vf-dialog button[data-action=close]{background:#e9eef3;color:#334155}.vf-dialog button[data-action=credit]{background:#9a4c05;color:#fff}.vf-dialog button[data-action=download]{background:#e8eef5;color:#24415d}.vf-dialog button[data-action=print]{background:#036eaa}.vf-dialog [data-state=success]{padding:14px;border-radius:12px;background:#e8f7ef;color:#166534}.vf-dialog [data-state=pending]{padding:14px;border-radius:12px;background:#fff4d8;color:#784800}.vf-dialog [data-state=error]{padding:14px;border-radius:12px;background:#fff0f0;color:#991b1b}.vf-spinner{width:28px;height:28px;border:3px solid #dce8f5;border-top-color:#1958ad;border-radius:50%;animation:vfspin 1s linear infinite}@keyframes vfspin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.vf-spinner{animation:none}}@media(max-width:550px){.vf-dialog button{width:100%;margin:6px 0}.vf-dialog{width:calc(100vw - 24px)!important}}
+ .vf-dialog.vf-setup h2{margin-bottom:8px}.vf-dialog.vf-setup>p{margin:0 0 14px;font-size:14px}.vf-setup-section{border:1px solid #dce5ee;border-radius:14px;background:#fff;padding:15px;margin:12px 0}.vf-dialog.vf-setup .vf-setup-section h3{margin:0 0 7px;color:#19334f}.vf-setup-section>p{font-size:13px;margin:0 0 12px;color:#475569}.vf-setup-field{display:block;margin:12px 0}.vf-setup-field>span{display:block}.vf-dialog.vf-setup .vf-setup-field input,.vf-dialog.vf-setup .vf-setup-field select{margin:6px 0 3px}.vf-dialog.vf-setup small{display:block;font-size:12px;line-height:1.5;font-weight:400;color:#526579}.vf-setup-representation{padding:12px;border:1px solid #dce5ee;background:#f7fafc;border-radius:10px;margin:14px 0}.vf-setup-representation p{font-size:13px;margin:5px 0}.vf-dialog.vf-setup .vf-setup-consent{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #cbdbea;border-radius:10px;background:#f7fafc}.vf-dialog.vf-setup .vf-setup-consent input[type=checkbox]{width:19px!important;height:19px!important;min-width:19px!important;margin:2px 0 0!important;accent-color:#1958ad}.vf-setup-consent strong{display:block;margin-bottom:4px}.vf-setup-links{display:grid;gap:8px}.vf-setup-link{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #dce5ee;border-radius:10px;padding:10px 12px}.vf-setup-link>div{min-width:0}.vf-setup-link strong{font-size:14px;display:block;margin-bottom:3px}.vf-dialog.vf-setup button[data-action=section],.vf-dialog.vf-setup button[data-action=verify]{background:#fff!important;color:#1958ad!important;border:1px solid #9bb8da!important}.vf-dialog.vf-setup button[data-action=save]{background:#1958ad!important;color:white!important}.vf-dialog.vf-setup button[data-action=close]{background:#e9eef3!important;color:#334155!important}.vf-dialog.vf-setup button:disabled{opacity:.5;cursor:not-allowed}.vf-dialog.vf-setup button[data-action=section]{margin:0;width:auto;min-height:38px;padding:8px 10px;font-size:13px;flex:none}.vf-setup-actions{display:flex;flex-wrap:wrap;gap:8px}.vf-dialog.vf-setup .vf-setup-actions button{margin:0;flex:1 1 auto}.vf-setup-hint{font-size:13px;color:#475569;margin:0 0 10px}.vf-setup-message:empty{display:none}.vf-dialog.vf-password-confirm{width:min(480px,calc(100vw - 24px))!important}.vf-dialog.vf-password-confirm label{display:block}@media(max-width:550px){.vf-dialog.vf-setup .vf-setup-actions button{flex:1 1 100%;width:100%}.vf-setup-section{padding:12px}.vf-setup-link{align-items:flex-start}.vf-dialog.vf-setup button[data-action=section] svg{display:none}}
+
  `;document.head.append(style);
 }
 function dialog(title){
@@ -197,6 +199,18 @@ function dialog(title){
  d.append(node('h2',title));const close=node('button','Cerrar');close.type='button';close.dataset.action='close';close.onclick=()=>d.close();d.addEventListener('close',()=>d.remove());document.body.append(d);return {d,close};
 }
 async function fiscalConfirm(title,text){return new Promise(resolve=>{const v=dialog(title),yes=node('button','Confirmar autorización'),no=node('button','Cancelar');yes.dataset.action='credit';no.dataset.action='close';v.d.append(node('p',text),yes,no);let result=false;yes.onclick=()=>{result=true;v.d.close();};no.onclick=()=>v.d.close();v.d.addEventListener('close',()=>resolve(result),{once:true});v.d.showModal();});}
+function confirmSetupPassword(action){
+  return new Promise(resolve=>{
+    const v=dialog('Confirmar acción');v.d.className+=' vf-setup vf-password-confirm';
+    v.d.append(node('p',action+'. Para proteger tu cuenta, ingresá la contraseña que usás para iniciar sesión en VICORA. No es tu clave fiscal de ARCA ni la del correo.'));
+    const f=node('form'),label=node('label','Contraseña de VICORA'),password=node('input');password.type='password';password.name='password';password.autocomplete='current-password';password.required=true;label.append(password);
+    const yes=node('button','Confirmar'),no=node('button','Cancelar');yes.type='submit';yes.dataset.action='save';no.dataset.action='close';let answer=null;
+    f.append(label,yes,no);v.d.append(f);
+    f.onsubmit=e=>{e.preventDefault();if(!password.value)return;answer=password.value;password.value='';v.d.close();};
+    no.onclick=()=>v.d.close();v.d.addEventListener('close',()=>{password.value='';resolve(answer);answer=null;},{once:true});
+    v.d.showModal();password.focus();
+  });
+}
 async function processing(title,work){const v=dialog(title),spin=node('div'),message=node('p','Estamos verificando tu comprobante con ARCA. No vuelvas a emitirlo.');spin.className='vf-spinner';message.setAttribute('role','status');v.d.append(spin,message);v.d.addEventListener('cancel',e=>e.preventDefault());v.d.showModal();try{return await work();}finally{v.d.close();}}
 function deliverPdf(blob,{print=false,format='A4',name='comprobante.pdf',popup=null}={}){
  const url=URL.createObjectURL(blob);let released=false;const release=()=>{if(!released){released=true;URL.revokeObjectURL(url);}};
@@ -525,86 +539,137 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
   };
   let capability;try{capability=await refresh();}catch(_){return;}
   if(button&&role==='ADMINISTRADOR'&&capability.configuration_enabled===true){
+    let setupOpen=false;
     button.hidden=false;button.onclick=async()=>{
-      const view=dialog('Configuración · Facturación electrónica');
-      view.d.append(node('p','Opcional por comercio. Usá la identidad fiscal propia del comercio. Guardar no habilita emisión ni valida representación.'));
-      if(typeof capability.technical_representative==='string'&&/^[0-9]{11}$/.test(capability.technical_representative))view.d.append(node('p','En ARCA, delegá el servicio wsfe al representante técnico CUIT '+capability.technical_representative+'. VICORA debe aceptar la representación. El CUIT emisor y el punto de venta siguen siendo los de tu comercio. No compartas tu clave fiscal.')); 
-      try{
-        capability=await refresh();const registration=await api.enrollmentStatus();
-        const labels={SIN_CONFIGURAR:'Sin configurar',PENDIENTE_VERIFICACION:'Pendiente de verificar ante ARCA',HABILITADO:'Emisor verificado',REQUIERE_REVALIDACION:'Necesita revalidación'};
-        const active=registration.state==='HABILITADO'&&capability.completion_enabled===true;const state=node('p','Estado fiscal del comercio: '+(active?'Facturación electrónica habilitada':registration.state==='HABILITADO'?'Emisor verificado · emisión temporalmente no disponible':labels[registration.state]||'No disponible'));state.dataset.state=active?'success':'pending';view.d.append(state);if(Number.isSafeInteger(capability.operational_expires)){const days=Math.ceil((capability.operational_expires*1000-Date.now())/86400000);if(days<=15)view.d.append(node('p',days>0?'La autorización operativa requiere renovación en '+days+' días.':'Autorización operativa vencida: requiere revisión privada.'));}
-      }catch(_){view.d.append(node('p','No se pudo consultar la verificación fiscal. Esto no habilita emisión.'));}
-      if(capability.daily_enabled===true){
-        const taxes=node('button','Condiciones fiscales de clientes e IVA de productos');taxes.type='button';taxes.onclick=()=>{view.d.close();taxSetup(api,db,business);};view.d.append(taxes);
+      if(setupOpen||generation!==installation)return;
+      setupOpen=true;
+      const view=dialog('Configuración · Facturación electrónica');view.d.className+=' vf-setup';
+      view.d.addEventListener('close',()=>{setupOpen=false;},{once:true});
+      view.d.append(node('p','Completá los datos del comercio, revisá la información de los comprobantes y verificá tus permisos con ARCA. Guardar datos no habilita ni emite facturas.'));
+      const state=node('p','Consultando estado fiscal…');state.dataset.state='pending';state.setAttribute('role','status');view.d.append(state);
+      const message=node('p');message.className='vf-setup-message';message.setAttribute('role','status');
+      let busy=false,uncertain=false,profile=null,initial=null,token=null;
+      const controls=[],links=[];
+      function section(title,help){
+        const s=node('section');s.className='vf-setup-section';s.append(node('h3',title),node('p',help));view.d.append(s);return s;
       }
-      const details=node('button','Datos del comprobante e Ingresos Brutos');details.type='button';details.onclick=()=>{view.d.close();offlineSetup(true,capability.completion_enabled===true);};view.d.append(details);
-      const message=node('p');message.setAttribute('role','status');view.d.append(message);
-      const form=node('form');view.d.append(form);
+      const form=node('form');form.className='vf-setup-form';
+      const data=section('1. Datos fiscales del comercio','Usá los datos de tu propio comercio. El punto de venta debe estar habilitado para Facturación Electrónica por Web Services en ARCA.');
+      data.append(form);
+      const extra=section('2. Datos complementarios','Revisá estos datos antes de solicitar la habilitación. Cada apartado se guarda por separado.');
+      const extraNav=node('div');extraNav.className='vf-setup-links';extra.append(extraNav);
+      const actions=section('3. Guardar y verificar','Primero guardá los cambios. Después verificá la autorización otorgada en ARCA. Se te pedirá tu contraseña de VICORA sólo al confirmar cada acción.');
+      const hint=node('p');hint.className='vf-setup-hint';hint.setAttribute('role','status');actions.append(hint,message);
+      const footer=node('div');footer.className='vf-setup-actions';actions.append(footer);
+      const save=node('button','Guardar datos');save.type='submit';save.dataset.action='save';save.setAttribute('form','vicoraFiscalSetupForm');form.id='vicoraFiscalSetupForm';save.disabled=true;
+      const verifyButton=node('button','Verificar permisos con ARCA');verifyButton.dataset.action='verify';verifyButton.disabled=true;
+      footer.append(save,verifyButton,view.close);
+      const fields={};
+      function body(){return {version:profile.version,issuer:fields.issuer.value.trim(),condition:fields.condition.value,point:Number(fields.point.value),representation:fields.representation.value,enabled:fields.enabled.checked};}
+      function values(){const {version,...v}=body();return JSON.stringify(v);}
+      function dirty(){return profile!==null&&initial!==null&&values()!==initial;}
+      function say(text,kind='pending'){message.textContent=text;message.dataset.state=kind;}
+      function sync(){
+        const changed=dirty(),ready=profile!==null&&!uncertain&&fields.representation?.value==='DELEGADA';
+        for(const c of controls)c.disabled=busy;
+        for(const l of links)l.disabled=busy||changed;
+        save.disabled=busy||!ready;
+        verifyButton.disabled=busy||!ready||changed||!Number.isSafeInteger(profile?.version)||profile.version<1||profile.enabled!==true;
+        view.close.disabled=busy;
+        hint.textContent=busy?'Procesando…':uncertain?'Cerrá y volvé a abrir la configuración para consultar el resultado antes de reintentar.':changed?'Tenés cambios sin guardar. Guardalos antes de verificar permisos o abrir otro apartado.':!profile?'No se pudieron cargar los datos del comercio.':fields.representation.value!=='DELEGADA'?'La modalidad histórica requiere revisión de soporte. No se modificará automáticamente.':profile.version<1||profile.enabled!==true?'Guardá la solicitud con la casilla de habilitación marcada para poder verificar los permisos.':'Podés verificar los permisos de ARCA con los datos guardados.';
+      }
+      function mayClose(){return !busy&&(!dirty()||root.confirm('Tenés cambios sin guardar. ¿Querés cerrar sin guardarlos?'));}
+      view.close.onclick=()=>{if(mayClose())view.d.close();};
+      view.d.addEventListener('cancel',event=>{if(!mayClose())event.preventDefault();});
+      async function sameSession(){
+        const current=await db.auth.getSession();
+        if(generation!==installation||current.error||!token||current.data?.session?.access_token!==token)throw new Error('La sesión cambió. Volvé a abrir la configuración.');
+      }
+      async function updateState(){
+        try{
+          capability=await refresh(token);const registration=await api.enrollmentStatus(token);await sameSession();
+          const labels={SIN_CONFIGURAR:'Sin configurar',PENDIENTE_VERIFICACION:'Pendiente de verificar ante ARCA',REQUIERE_REVALIDACION:'Necesita revalidación'};
+          const active=registration.state==='HABILITADO'&&capability.completion_enabled===true;
+          const label=active?'Facturación electrónica habilitada':registration.state==='HABILITADO'?'Emisor verificado · emisión temporalmente no disponible':labels[registration.state]||'No disponible';
+          const help=active?'Podés emitir según los permisos fiscales de tu comercio.':registration.state==='REQUIERE_REVALIDACION'?'Revisá los datos guardados y verificá nuevamente los permisos con ARCA.':registration.state==='HABILITADO'?'El permiso del comercio está verificado, pero la emisión todavía no está disponible.':'Completá la configuración y verificá los permisos. El ticket común sigue disponible.';
+          state.textContent='Estado fiscal: '+label+'. '+help;state.dataset.state=active?'success':'pending';
+          if(Number.isSafeInteger(capability.operational_expires)){const days=Math.ceil((capability.operational_expires*1000-Date.now())/86400000);if(days<=15)state.textContent+=' '+(days>0?'La autorización operativa requiere renovación en '+days+' días.':'Autorización operativa vencida: requiere revisión privada.');}
+        }catch(_){state.textContent='Estado fiscal no disponible. No se pudo consultar la verificación; esto no habilita emisión.';state.dataset.state='pending';}
+      }
+      function nav(title,description,open){
+        const row=node('div');row.className='vf-setup-link';
+        const copy=node('div');copy.append(node('strong',title),node('small',description));
+        const b=node('button','Abrir');b.dataset.action='section';b.setAttribute('aria-label','Abrir '+title);
+        b.onclick=async()=>{if(busy||dirty()||b.disabled)return;try{await sameSession();view.d.close();open();}catch(_){say('La sesión cambió. Volvé a abrir la configuración.','error');}};
+        row.append(copy,b);extraNav.append(row);links.push(b);
+      }
+      view.d.showModal();
       try{
-        const {profile}=await api.profile();
-        const fields={};
-        function field(name,label,type,value,options){const wrap=node('label',label);wrap.style.cssText='display:block;margin:12px 0';const input=node(options?'select':'input');input.name=name;
-          if(options){for(const [v,t] of options){const o=node('option',t);o.value=v;input.append(o);}input.value=value||options[0][0];}
-          else{input.type=type;if(type==='checkbox')input.checked=value===true;else input.value=value||'';}
-          input.required=type!=='checkbox';input.style.cssText='display:block;width:100%;box-sizing:border-box';wrap.append(input);form.append(wrap);fields[name]=input;return input;}
-        field('issuer','CUIT del comercio','text',profile.issuer).inputMode='numeric';
-        field('condition','Condición fiscal',null,profile.condition,[['RI','Responsable inscripto'],['MONOTRIBUTO','Monotributo'],['EXENTO','Exento']]);
-        const point=field('point','Punto de venta','number',profile.point);point.min='1';point.max='99998';
-        fields.representation=delegatedRepresentation(form);fields.representation.value=profile.representation||'DELEGADA';
-        if(fields.representation.value!=='DELEGADA')message.textContent='La representación histórica requiere revisión. No se modificó el perfil existente.';
-        field('enabled','Solicitar habilitación de preparación (no emisión)','checkbox',profile.enabled);
-        const password=field('password','Tu contraseña actual de VICORA','password','');password.autocomplete='current-password';
-        const save=node('button','Guardar solicitud');save.type='submit';form.append(save);
-        const verifyButton=node('button','Verificar permisos fiscales ARCA');
-        verifyButton.type='button';
-        verifyButton.disabled=profile.version<1||profile.enabled!==true;
-        form.append(verifyButton);
-        verifyButton.onclick=async()=>{
-          if(verifyButton.disabled)return;
-          verifyButton.disabled=true;save.disabled=true;
+        const before=await db.auth.getSession();token=before.data?.session?.access_token;if(before.error||!token)throw new Error();
+        await sameSession();await updateState();
+        const response=await api.profile(token);await sameSession();if(!view.d.open)return;profile=response.profile;
+        function field(name,label,type,value,help,options){
+          const wrap=node('label');wrap.className='vf-setup-field';wrap.append(node('span',label));
+          const input=node(options?'select':'input');input.name=name;
+          if(options){const blank=node('option','Seleccionar condición fiscal…');blank.value='';input.append(blank);for(const [v,t] of options){const o=node('option',t);o.value=v;input.append(o);}input.value=value||'';}
+          else{input.type=type;input.value=value??'';}
+          input.required=true;wrap.append(input,node('small',help));form.append(wrap);fields[name]=input;controls.push(input);input.oninput=input.onchange=sync;return input;
+        }
+        const issuer=field('issuer','CUIT del comercio','text',profile.issuer,'11 números, sin guiones. No ingreses el CUIT del representante.');issuer.inputMode='numeric';issuer.maxLength=11;issuer.pattern='[0-9]{11}';issuer.autocomplete='off';
+        field('condition','Condición fiscal',null,profile.condition,'Elegí la condición que figura en tu constancia de inscripción.',[['RI','Responsable inscripto'],['MONOTRIBUTO','Monotributo'],['EXENTO','Exento']]);
+        const point=field('point','Punto de venta','number',profile.point,'Número del punto de venta de Web Services habilitado en ARCA, no el de Comprobantes en línea.');point.min='1';point.max='99998';point.step='1';
+        const rep=node('div');rep.className='vf-setup-representation';
+        fields.representation=node('input');fields.representation.type='hidden';fields.representation.name='representation';fields.representation.value=profile.representation||'DELEGADA';
+        rep.append(node('strong','Emisión mediante representante autorizado'),node('p','Autorizá el servicio Facturación Electrónica (wsfe) en ARCA. VICORA debe aceptar la representación; la factura siempre utiliza los datos de tu comercio.'));
+        if(typeof capability.technical_representative==='string'&&/^[0-9]{11}$/.test(capability.technical_representative))rep.append(node('p','CUIT del representante técnico: '+capability.technical_representative));
+        rep.append(node('small','Nunca compartas tu clave fiscal de ARCA.'),fields.representation);form.append(rep);
+        const consent=node('label');consent.className='vf-setup-consent';const enabled=node('input');enabled.name='enabled';enabled.type='checkbox';enabled.checked=profile.enabled===true;enabled.onchange=sync;
+        const consentCopy=node('span');consentCopy.append(node('strong','Solicitar habilitación de facturación electrónica'),node('small','Permite solicitar la preparación fiscal. No activa la emisión por sí sola ni emite ninguna factura.'));
+        consent.append(enabled,consentCopy);form.append(consent);fields.enabled=enabled;controls.push(enabled);
+        initial=values();
+        nav('Datos del comprobante e Ingresos Brutos','Razón social, domicilio fiscal, Ingresos Brutos e inicio de actividades.',()=>offlineSetup(true,capability.completion_enabled===true));
+        if(capability.daily_enabled===true)nav('Condiciones fiscales de clientes e IVA de productos','Configurá los datos tributarios necesarios para tus ventas.',()=>taxSetup(api,db,business));
+        async function execute(kind){
+          if(busy||uncertain||generation!==installation||!profile||fields.representation.value!=='DELEGADA'||!view.d.open)return;
+          if(kind==='verify'&&verifyButton.disabled)return;
+          const payload=kind==='save'?body():null;
+          busy=true;sync();
+          let secret=null,reauthRejected=false;
           try{
-            const verified=await api.verifyEnrollment(profile.version,async()=>{
-              const {data,error}=await db.auth.getUser();
-              if(error||!data?.user?.email)throw new Error('No se pudo verificar tu cuenta.');
-              const isolated=createAuthClient();
-              let response;
-              try{response=await isolated.auth.signInWithPassword({email:data.user.email,password:password.value});}
-              finally{password.value='';}
-              if(response.error||response.data?.user?.id!==data.user.id||!response.data?.session?.access_token)throw new Error('Reautenticación rechazada.');
-              return response.data.session.access_token;
-            });
-            const current=await api.profile();
-            profile.version=current.profile.version;
-            profile.state=current.profile.state;
-            message.textContent=verified.state==='HABILITADO'
-              ? 'ARCA verificó el perfil de este comercio. La emisión estará disponible cuando el servidor fiscal esté habilitado.'
-              : 'La verificación de ARCA no pudo completarse.';
+            await sameSession();
+            secret=await confirmSetupPassword(kind==='save'?'Guardar datos fiscales':'Verificar permisos con ARCA');
+            if(secret===null)return;
+            await sameSession();
+            const reauth=async()=>{
+              try{
+                await sameSession();const {data,error}=await db.auth.getUser();
+                if(error||!data?.user?.email)throw new Error();
+                const isolated=createAuthClient();const response=await isolated.auth.signInWithPassword({email:data.user.email,password:secret});
+                if(response.error||response.data?.user?.id!==data.user.id||!response.data?.session?.access_token)throw new Error();
+                await sameSession();
+                return response.data.session.access_token;
+              }catch(_){reauthRejected=true;throw new Error('Reautenticación rechazada.');}
+              finally{secret=null;}
+            };
+            if(kind==='save'){
+              const result=await api.saveProfile(payload,reauth,token);
+              profile.version=result.profile.version;profile.enabled=result.profile.enabled;initial=JSON.stringify({issuer:payload.issuer,condition:payload.condition,point:payload.point,representation:payload.representation,enabled:payload.enabled});fields.enabled.checked=profile.enabled===true;
+              say('Datos guardados. Verificá los permisos con ARCA para continuar. No se emitió ninguna factura.','success');
+            }else{
+              await api.verifyEnrollment(profile.version,reauth,token);
+              const current=await api.profile(token);profile.version=current.profile.version;profile.enabled=current.profile.enabled;
+              say('ARCA verificó el perfil del comercio. La emisión estará disponible cuando el servidor fiscal esté habilitado.','success');
+            }
+            await updateState();
           }catch(_){
-            message.textContent='No se pudo verificar ARCA. Revisá la autorización del comercio y la conexión fiscal. No se emitió ninguna factura.';
-            try{const current=await api.profile();profile.version=current.profile.version;profile.state=current.profile.state;}catch(_){}
-          }finally{password.value='';save.disabled=false;verifyButton.disabled=profile.enabled!==true;}
-        };
-        form.onsubmit=async event=>{
-          event.preventDefault();if(save.disabled)return;
-          if(fields.representation.value!=='DELEGADA'){message.textContent='La representación histórica requiere revisión; no se modificó.';return;}save.disabled=true;
-          const body={version:profile.version,issuer:fields.issuer.value.trim(),condition:fields.condition.value,point:Number(fields.point.value),representation:fields.representation.value,enabled:fields.enabled.checked};
-          try{
-            const result=await api.saveProfile(body,async()=>{
-              const {data,error}=await db.auth.getUser();if(error||!data?.user?.email)throw new Error('No se pudo verificar tu cuenta.');
-              const isolated=createAuthClient();
-              let response;
-              try{response=await isolated.auth.signInWithPassword({email:data.user.email,password:password.value});}
-              finally{password.value='';}
-              if(response.error||response.data?.user?.id!==data.user.id||!response.data?.session?.access_token)throw new Error('Reautenticación rechazada.');
-              // Never signOut globally: that could revoke the main VICORA session.
-              return response.data.session.access_token;
-            });
-            profile.version=result.profile.version;profile.enabled=result.profile.enabled;verifyButton.disabled=profile.enabled!==true;try{await refresh();}catch(_){root.VICORA_ARCA_UI_HABILITADA=false;}message.textContent='Solicitud guardada. Verificá los permisos ante ARCA para continuar; todavía no se emitió ninguna factura.';
-          }catch(_){message.textContent='No se pudo confirmar el cambio. Consultá la configuración antes de reintentar y revisá la contraseña y los permisos.';}
-          finally{password.value='';save.disabled=false;}
-        };
-      }catch(_){message.textContent='Configuración no disponible. La venta y el ticket común siguen funcionando.';}
-      view.d.append(view.close);view.d.showModal();
+            if(reauthRejected)say('No se pudo confirmar tu identidad. Revisá la contraseña con la que ingresás a VICORA o iniciá sesión nuevamente.','error');
+            else{uncertain=true;say('No se pudo confirmar el resultado. Cerrá y volvé a abrir la configuración antes de reintentar. No se solicitó emitir ninguna factura.','error');}
+          }finally{secret=null;busy=false;sync();}
+        }
+        form.onsubmit=event=>{event.preventDefault();if(save.disabled)return;return execute('save');};
+        verifyButton.onclick=()=>execute('verify');
+        sync();
+      }catch(_){profile=null;uncertain=true;sync();say('No se pudo cargar la configuración. Cerrá y volvé a abrir la pantalla. La venta y el ticket común siguen funcionando.','error');}
     };
   }
 };
