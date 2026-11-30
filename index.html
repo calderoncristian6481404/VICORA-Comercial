@@ -2282,7 +2282,7 @@ async function vicoraExigirSuscripcionVigente(){
   if(!ok)throw new Error('Suscripción vencida o suspendida. Podés consultar tu historial y renovar desde Mi suscripción.');
   return true;
 }
-const VICORA_CONDICIONES_IVA=[['','Sin definir'],['5','Consumidor final'],['1','Responsable inscripto'],['6','Monotributista'],['4','Exento'],['7','No categorizado'],['10','Proveedor del exterior'],['13','Monotributista social'],['15','IVA no alcanzado'],['16','Trabajador independiente promovido']];
+const VICORA_CONDICIONES_IVA=[['','Sin definir'],['5','Consumidor final'],['1','Responsable inscripto'],['6','Monotributista'],['4','Exento'],['7','No categorizado'],['10','IVA liberado · Ley 19.640'],['13','Monotributista social'],['15','IVA no alcanzado'],['16','Trabajador independiente promovido']];
 function vicoraOpcionesFiscales(opciones,valor){return opciones.map(([codigo,nombre])=>'<option value="'+esc(codigo)+'" '+(String(valor??'')===codigo?'selected':'')+'>'+esc(nombre)+'</option>').join('');}
 function clienteCondicionIVA(valor){return VICORA_CONDICIONES_IVA.find(([codigo])=>codigo===String(valor??''))?.[1]||'Sin definir';}
 async function obtenerClientesDB(){
