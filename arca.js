@@ -172,15 +172,17 @@ async function taxSetup(api,db,business,saleRef,issuerCondition,token,guard){
     if(!data||typeof data.receivers!=='object'||typeof data.products!=='object')throw new Error();
     let customer=null,products=[];
     if(sale.id_cliente){
-      const r=await db.from('clientes').select('id_cliente,nombre,apellido,documento').eq('id_negocio',business).eq('id_cliente',sale.id_cliente).single();
+      const r=await db.from('clientes').select('id_cliente,nombre,apellido,documento,condicion_iva_receptor').eq('id_negocio',business).eq('id_cliente',sale.id_cliente).single();
       if(r.error||!r.data)throw new Error();customer=r.data;
     }
+    let defaultVat=null;
     if(issuerCondition==='RI'){
+      const config=await db.from('vicora_arca_solicitudes_comercio').select('iva_predeterminado,condicion_iva').eq('id_negocio',business).maybeSingle();if(config.error)throw new Error();if(config.data?.condicion_iva==='RI'&&config.data.iva_predeterminado===5)defaultVat=5;
       const r=await db.from('ventas_detalle').select('id_producto').eq('id_negocio',business).eq('id_venta',saleRef);
       if(r.error||!Array.isArray(r.data))throw new Error();
       const ids=[...new Set(r.data.map(x=>x.id_producto).filter(Boolean))];
       if(ids.length){
-        const p=await db.from('productos').select('id_producto,nombre').eq('id_negocio',business).in('id_producto',ids);
+        const p=await db.from('productos').select('id_producto,nombre,iva_fiscal').eq('id_negocio',business).in('id_producto',ids);
         if(p.error||!Array.isArray(p.data)||p.data.length!==ids.length)throw new Error();products=p.data;
       }
     }else if(!['MONOTRIBUTO','EXENTO'].includes(issuerCondition))throw new Error();
@@ -195,7 +197,9 @@ async function taxSetup(api,db,business,saleRef,issuerCondition,token,guard){
     const validRates=['3','9','8','4','5','6','EXENTO','NO_GRAVADO'];
     if(customer){
       const existing=data.receivers[customer.id_cliente];
-      if(!customer.documento||!existing||existing.source_document!==customer.documento||![80,96].includes(existing.document_type)||![1,4,5,6,7,10,13,15,16].includes(existing.tax_condition)){
+      const hasCustomerCondition=[1,4,5,6,7,10,13,15,16].includes(customer.condicion_iva_receptor);
+      if(hasCustomerCondition&&!customer.documento){msg.textContent='Revisá el documento del cliente desde Clientes. No se modificaron datos fiscales.';return;}
+      if(!hasCustomerCondition&&(!customer.documento||!existing||existing.source_document!==customer.documento||![80,96].includes(existing.document_type)||![1,4,5,6,7,10,13,15,16].includes(existing.tax_condition))){
         const s=section('Cliente de la venta',[customer.nombre,customer.apellido].filter(Boolean).join(' ')||'Cliente registrado');
         if(!customer.documento){s.append(node('p','El cliente no tiene documento registrado. Completalo desde Clientes y volvé a consultar esta venta.'));msg.textContent='Falta el documento del cliente. No se modificaron datos fiscales.';return;}
         s.append(node('p','Documento registrado: '+customer.documento));
@@ -204,7 +208,7 @@ async function taxSetup(api,db,business,saleRef,issuerCondition,token,guard){
         edits.push({valid:()=>Boolean(doc.value&&condition.value),apply:next=>{next.receivers[customer.id_cliente]={source_document:customer.documento,document_type:Number(doc.value),tax_condition:Number(condition.value)};}});
       }
     }
-    const missing=products.filter(p=>!validRates.includes(String(data.products[p.id_producto])));
+    const missing=products.filter(p=>p.iva_fiscal==='GENERAL'?defaultVat!==5:!validRates.includes(String(p.iva_fiscal??data.products[p.id_producto]??defaultVat)));
     if(missing.length){
       const s=section('IVA de los productos de esta venta','Indicá la alícuota real de los productos que todavía no tienen un tratamiento fiscal guardado.');
       for(const p of missing){
@@ -333,6 +337,9 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     const condition=field(primary,'condition','Condición frente al IVA',null,[['MONOTRIBUTO','Monotributista'],['RI','Responsable inscripto'],['EXENTO','Exento']],null,'Los tipos A/B/C dependen de la condición fiscal revisada y los permisos comprobados.');
     const point=field(primary,'point','Punto de venta habilitado para Web Services','number',null,'Ej.: 4','No inventes ni reutilices un punto de Comprobantes en línea; debe estar habilitado para WSFE.');
     const representation=delegatedRepresentation(primary);
+    const vatDefault=field(primary,'ivaPredeterminado','IVA incluido en el precio final',null,[['5','Confirmo: IVA general 21% incluido en mis precios']],null,'Sólo para responsable inscripto. Confirmalo si corresponde a tu comercio; las excepciones se indican en Productos. Si no lo confirmás, el sistema no presume una tasa.');
+    function showDefaultVat(){const row=vatDefault.parentElement;if(row){row.hidden=condition.value!=='RI';row.style.display=row.hidden?'none':'block';}if(condition.value!=='RI')vatDefault.value='';}
+    condition.onchange=showDefaultVat;showDefaultVat();
     const invoice=section('2. Datos para el comprobante','Se necesitan para completar y revisar la presentación de las facturas; algunos requisitos varían según el contribuyente.');
     const businessName=field(invoice,'businessName','Nombre o razón social','text',null,'Nombre registrado del emisor');
     const taxAddress=field(invoice,'taxAddress','Domicilio fiscal','text',null,'Calle, número, ciudad y provincia');
@@ -401,7 +408,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       return {
         cuit_emisor:clean(issuer),condicion_iva:clean(condition),
         punto_venta:clean(point)?Number(point.value):null,
-        representacion:clean(representation),razon_social:clean(businessName),
+        representacion:clean(representation),iva_predeterminado:condition.value==='RI'&&vatDefault.value==='5'?5:null,razon_social:clean(businessName),
         domicilio_fiscal:clean(taxAddress),ingresos_brutos:grossIncome.value(),
         inicio_actividades:clean(activityStart),declara_responsabilidad:consent.checked===true
       };
@@ -422,12 +429,12 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       try{
         const id=await member();
         const {data,error}=await db.from('vicora_arca_solicitudes_comercio')
-          .select('cuit_emisor,condicion_iva,punto_venta,representacion,razon_social,domicilio_fiscal,ingresos_brutos,inicio_actividades,declara_responsabilidad,estado,solicitada_en')
+          .select('cuit_emisor,condicion_iva,punto_venta,representacion,razon_social,domicilio_fiscal,ingresos_brutos,inicio_actividades,declara_responsabilidad,estado,solicitada_en,iva_predeterminado')
           .eq('id_negocio',id).maybeSingle();
         if(error||generation!==installation)throw new Error('No se pudo recuperar la solicitud.');
         if(data){
           issuer.value=data.cuit_emisor||'';
-          condition.value=data.condicion_iva||'';
+          condition.value=data.condicion_iva||'';vatDefault.value=data.iva_predeterminado===5?'5':'';showDefaultVat();
           point.value=data.punto_venta==null?'':String(data.punto_venta);
           representation.value=data.representacion||'DELEGADA';
           businessName.value=data.razon_social||'';
