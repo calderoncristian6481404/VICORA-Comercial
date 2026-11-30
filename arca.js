@@ -156,33 +156,76 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
     }
   };return api;
 }
-async function taxSetup(api,db,business){
-  const v=dialog('Datos fiscales para facturación opcional'),msg=node('p');msg.setAttribute('role','status');
-  v.d.append(node('p','Completá datos auténticos. No se supone IVA 21%. Estos datos no habilitan por sí solos a emitir ante ARCA.'),msg);
-  try{
-    const result=await api.taxSettings();let version=result.version,data=result.data;
-    const [customers,products]=await Promise.all([db.from('clientes').select('id_cliente,nombre,apellido,documento').eq('id_negocio',business).order('id_cliente').limit(1000),db.from('productos').select('id_producto,nombre').eq('id_negocio',business).order('id_producto').limit(1000)]);
-    if(customers.error||products.error)throw new Error();
-    function select(label,options){const wrap=node('label',label),s=node('select');s.style.cssText='display:block;width:100%;margin:8px 0 16px;min-height:42px';for(const [key,label] of options){const o=node('option',label);o.value=key;s.append(o);}wrap.append(s);v.d.append(wrap);return s;}
-    const customer=select('Cliente existente',[['','Elegí un cliente'],...(customers.data||[]).map(c=>[c.id_cliente,[c.nombre,c.apellido,c.documento].filter(Boolean).join(' · ')])]);
-    const documentType=select('Documento fiscal',[['','Elegí el tipo'],['80','CUIT'],['96','DNI']]);
-    const condition=select('Condición frente al IVA del receptor',[['','Elegí la condición'],['1','Responsable inscripto'],['4','Exento'],['5','Consumidor final'],['6','Monotributo'],['7','No categorizado'],['13','Monotributista social'],['16','Trabajador independiente promovido']]);
-    customer.onchange=()=>{const old=data.receivers[customer.value];documentType.value=old?String(old.document_type):'';condition.value=old?String(old.tax_condition):'';};
-    const saveCustomer=node('button','Guardar condición del cliente');saveCustomer.type='button';v.d.append(saveCustomer);
-    const product=select('Producto existente',[['','Elegí un producto'],...(products.data||[]).map(p=>[p.id_producto,p.nombre+' · '+p.id_producto])]);
-    const vat=select('Tratamiento IVA del producto',[['','Elegí según su situación fiscal'],['3','0%'],['9','2,5%'],['8','5%'],['4','10,5%'],['5','21%'],['6','27%'],['EXENTO','Exento'],['NO_GRAVADO','No gravado']]);
-    product.onchange=()=>{vat.value=data.products[product.value]===undefined?'':String(data.products[product.value]);};
-    const saveProduct=node('button','Guardar IVA del producto');saveProduct.type='button';v.d.append(saveProduct);
-    async function save(change){saveCustomer.disabled=saveProduct.disabled=true;try{const next=structuredClone(data);change(next);const saved=await api.saveTaxSettings(version,next);version=saved.version;data=saved.data;msg.textContent='Datos fiscales guardados para este comercio. No se emitió ningún comprobante.';}catch(_){msg.textContent='No se pudo confirmar el cambio. Cerrá y consultá nuevamente antes de reintentar.';}finally{saveCustomer.disabled=saveProduct.disabled=false;}}
-    saveCustomer.onclick=()=>{const row=(customers.data||[]).find(c=>c.id_cliente===customer.value);if(!row?.documento||!documentType.value||!condition.value){msg.textContent='Elegí el cliente y completá su documento real desde Clientes.';return;}return save(next=>{next.receivers[row.id_cliente]={source_document:row.documento,document_type:Number(documentType.value),tax_condition:Number(condition.value)};});};
-    saveProduct.onclick=()=>{if(!product.value||!vat.value){msg.textContent='Elegí el producto y su tratamiento IVA.';return;}return save(next=>{next.products[product.value]=['EXENTO','NO_GRAVADO'].includes(vat.value)?vat.value:Number(vat.value);});};
-    const logoLabel=node('label','Logo opcional (PNG/JPEG, máximo 32 KiB)'),logo=node('input');logo.type='file';logo.accept='image/png,image/jpeg';logoLabel.append(logo);v.d.append(logoLabel);
-    const saveLogo=node('button','Guardar logo'),removeLogo=node('button','Quitar logo');saveLogo.type=removeLogo.type='button';v.d.append(saveLogo,removeLogo);
-    saveLogo.onclick=async()=>{const f=logo.files?.[0];if(!f||f.size>32768||!['image/png','image/jpeg'].includes(f.type)){msg.textContent='Elegí un logo PNG o JPEG de hasta 32 KiB.';return;}saveLogo.disabled=true;try{const bytes=new Uint8Array(await f.arrayBuffer());let text='';for(const byte of bytes)text+=String.fromCharCode(byte);await save(next=>{next.branding={logo_base64:btoa(text)};});logo.value='';}finally{saveLogo.disabled=false;}};
-    removeLogo.onclick=()=>save(next=>{delete next.branding;});
-    if((customers.data||[]).length===1000||(products.data||[]).length===1000)v.d.append(node('p','Se muestran los primeros 1000 registros; no se presupone la configuración de otros productos o clientes.'));
-  }catch(_){msg.textContent='Configuración fiscal no disponible. El ticket VICORA sigue funcionando.';}
+// Fiscal metadata is requested only for the actual sale, never during enrollment.
+async function taxSetup(api,db,business,saleRef,issuerCondition,token,guard){
+  const v=dialog('Revisar datos fiscales de esta venta'),msg=node('p');v.d.className+=' vf-setup';msg.setAttribute('role','status');
+  v.d.append(node('p','Revisá sólo los datos que faltan para preparar esta factura. La venta ya está registrada; guardar estos datos no emite ni vuelve a registrar la venta.'),msg);
+  let busy=false,uncertain=false;
+  v.close.onclick=()=>{if(!busy)v.d.close();};
+  v.d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
   v.d.append(v.close);v.d.showModal();
+  try{
+    await guard();
+    const {data:sale,error:saleError}=await db.from('ventas').select('id_cliente').eq('id_negocio',business).eq('id_venta',saleRef).single();
+    if(saleError||!sale)throw new Error();
+    const result=await api.taxSettings(token);let version=result.version,data=result.data;
+    if(!data||typeof data.receivers!=='object'||typeof data.products!=='object')throw new Error();
+    let customer=null,products=[];
+    if(sale.id_cliente){
+      const r=await db.from('clientes').select('id_cliente,nombre,apellido,documento').eq('id_negocio',business).eq('id_cliente',sale.id_cliente).single();
+      if(r.error||!r.data)throw new Error();customer=r.data;
+    }
+    if(issuerCondition==='RI'){
+      const r=await db.from('ventas_detalle').select('id_producto').eq('id_negocio',business).eq('id_venta',saleRef);
+      if(r.error||!Array.isArray(r.data))throw new Error();
+      const ids=[...new Set(r.data.map(x=>x.id_producto).filter(Boolean))];
+      if(ids.length){
+        const p=await db.from('productos').select('id_producto,nombre').eq('id_negocio',business).in('id_producto',ids);
+        if(p.error||!Array.isArray(p.data)||p.data.length!==ids.length)throw new Error();products=p.data;
+      }
+    }else if(!['MONOTRIBUTO','EXENTO'].includes(issuerCondition))throw new Error();
+    await guard();if(!v.d.open)return;
+    const edits=[],inputs=[];
+    function section(title,help){const s=node('section');s.className='vf-setup-section';s.append(node('h3',title),node('p',help));v.d.insertBefore(s,msg);return s;}
+    function select(container,title,options){
+      const label=node('label');label.className='vf-setup-field';label.append(node('span',title));const input=node('select');
+      for(const [key,text] of options){const o=node('option',text);o.value=key;input.append(o);}
+      input.value='';label.append(input);container.append(label);inputs.push(input);return input;
+    }
+    const validRates=['3','9','8','4','5','6','EXENTO','NO_GRAVADO'];
+    if(customer){
+      const existing=data.receivers[customer.id_cliente];
+      if(!customer.documento||!existing||existing.source_document!==customer.documento||![80,96].includes(existing.document_type)||![1,4,5,6,7,10,13,15,16].includes(existing.tax_condition)){
+        const s=section('Cliente de la venta',[customer.nombre,customer.apellido].filter(Boolean).join(' ')||'Cliente registrado');
+        if(!customer.documento){s.append(node('p','El cliente no tiene documento registrado. Completalo desde Clientes y volvé a consultar esta venta.'));msg.textContent='Falta el documento del cliente. No se modificaron datos fiscales.';return;}
+        s.append(node('p','Documento registrado: '+customer.documento));
+        const doc=select(s,'Tipo de documento',[['','Seleccionar…'],['80','CUIT'],['96','DNI']]);
+        const condition=select(s,'Condición fiscal del cliente',[['','Seleccionar…'],['1','Responsable inscripto'],['4','Exento'],['5','Consumidor final'],['6','Monotributo'],['7','No categorizado'],['13','Monotributista social'],['16','Trabajador independiente promovido']]);
+        edits.push({valid:()=>Boolean(doc.value&&condition.value),apply:next=>{next.receivers[customer.id_cliente]={source_document:customer.documento,document_type:Number(doc.value),tax_condition:Number(condition.value)};}});
+      }
+    }
+    const missing=products.filter(p=>!validRates.includes(String(data.products[p.id_producto])));
+    if(missing.length){
+      const s=section('IVA de los productos de esta venta','Indicá la alícuota real de los productos que todavía no tienen un tratamiento fiscal guardado.');
+      for(const p of missing){
+        const vat=select(s,p.nombre,[['','Seleccionar…'],['3','0%'],['9','2,5%'],['8','5%'],['4','10,5%'],['5','21%'],['6','27%'],['EXENTO','Exento'],['NO_GRAVADO','No gravado']]);
+        edits.push({valid:()=>Boolean(vat.value),apply:next=>{next.products[p.id_producto]=['EXENTO','NO_GRAVADO'].includes(vat.value)?vat.value:Number(vat.value);}});
+      }
+    }
+    if(!edits.length){msg.textContent='No se detectaron datos fiscales faltantes en esta venta. La preparación pudo bloquearse por otro motivo; consultá el estado o contactá a soporte VICORA. No se solicitó emitir.';return;}
+    const save=node('button','Guardar datos faltantes');save.dataset.action='save';v.d.insertBefore(save,v.close);
+    save.onclick=async()=>{
+      if(busy||uncertain||!v.d.open)return;
+      if(edits.some(e=>!e.valid())){msg.textContent='Completá los datos indicados.';return;}
+      const next=structuredClone(data);for(const e of edits)e.apply(next);
+      busy=true;save.disabled=true;v.close.disabled=true;for(const input of inputs)input.disabled=true;
+      try{
+        await guard();const saved=await api.saveTaxSettings(version,next,token);await guard();version=saved.version;data=saved.data;
+        uncertain=true;msg.textContent='Datos guardados. Cerrá y volvé a consultar la misma venta antes de emitir; no vuelvas a registrarla.';
+      }catch(_){uncertain=true;msg.textContent='No se pudo confirmar el cambio. Cerrá y consultá nuevamente antes de reintentar.';}
+      finally{busy=false;v.close.disabled=false;save.disabled=true;}
+    };
+  }catch(_){msg.textContent='No se pudo consultar la información fiscal de esta venta. El ticket común sigue disponible.';}
 }
 function node(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;if(tag==='button'){e.type='button';e.dataset.action=/Nota|crédito/i.test(text||'')?'credit':/Descargar/i.test(text||'')?'download':/Imprimir/i.test(text||'')?'print':/Cerrar|Cancelar|Más tarde/.test(text||'')?'close':'fiscal';if(document.createElementNS){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');path.setAttribute('d',({print:'M6 9V3h12v6M6 18H4V9h16v9h-2M6 14h12v7H6Z',download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',close:'M6 6l12 12M6 18L18 6',credit:'M5 7h14v14H5ZM8 3h8v4M8 12h8M8 16h6',fiscal:'M6 3h9l3 3v15H6ZM14 3v5h4M9 12h6M9 16h6'})[e.dataset.action]);svg.append(path);e.insertBefore(svg,e.firstChild);}}return e;}
 function fiscalStyle(){
@@ -522,7 +565,27 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       let value=await api.status(body,token);await sameSession();
       if(value.status==='NO_DISPONIBLE'){
         if(capability.preparation_enabled!==true)throw new Error('El comercio no tiene preparación fiscal habilitada. El ticket común sigue disponible.');
-        value=await api.prepare(body,token);
+        try{value=await api.prepare(body,token);}
+        catch(error){
+          // An explicit, failed preparation is not a reason to retry or emit.
+          // Only an administrator may review the missing metadata of this sale.
+          if(role==='ADMINISTRADOR'&&capability.daily_enabled===true&&capability.configuration_enabled===true){
+            try{
+              await sameSession();const observed=await api.status(body,token);await sameSession();
+              if(observed.status==='NO_DISPONIBLE'){
+                const {profile}=await api.profile(token);await sameSession();
+                if(['RI','MONOTRIBUTO','EXENTO'].includes(profile?.condition)){
+                  const v=dialog('No se pudo preparar la factura');
+                  v.d.append(node('p','La venta ya está registrada. Si faltan datos fiscales del cliente o de los productos de esta venta, podés revisarlos. El bloqueo también puede tener otra causa. No se solicitó emitir.'));
+                  const review=node('button','Revisar datos de esta venta');review.dataset.action='download';
+                  review.onclick=async()=>{if(review.disabled)return;review.disabled=true;try{await sameSession();const now=await api.status(body,token);await sameSession();if(now.status!=='NO_DISPONIBLE'){v.d.close();return showStatus(body,now,false,token);}v.d.close();await taxSetup(api,db,business,body.saleRef,profile.condition,token,sameSession);}catch(_){v.d.append(node('p','No se pudo confirmar el estado. Cerrá y consultá la venta nuevamente.'));}finally{review.disabled=false;}};
+                  v.d.append(review,v.close);v.d.showModal();return;
+                }
+              }
+            }catch(_){/* keep the original failure; never retry preparation */}
+          }
+          throw error;
+        }
       }
       await sameSession();
       if(['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)&&capability.completion_enabled===true)value=await processing('Generando factura electrónica',()=>api.authorizeAndConfirm(body,token));
@@ -545,7 +608,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       setupOpen=true;
       const view=dialog('Configuración · Facturación electrónica');view.d.className+=' vf-setup';
       view.d.addEventListener('close',()=>{setupOpen=false;},{once:true});
-      view.d.append(node('p','Completá los datos del comercio, revisá la información de los comprobantes y verificá tus permisos con ARCA. Guardar datos no habilita ni emite facturas.'));
+      view.d.append(node('p','Completá los datos fiscales del comercio y los datos para el comprobante. Después verificá tus permisos con ARCA. Guardar datos no habilita ni emite facturas.'));
       const state=node('p','Consultando estado fiscal…');state.dataset.state='pending';state.setAttribute('role','status');view.d.append(state);
       const message=node('p');message.className='vf-setup-message';message.setAttribute('role','status');
       let busy=false,uncertain=false,profile=null,initial=null,token=null;
@@ -556,9 +619,9 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       const form=node('form');form.className='vf-setup-form';
       const data=section('1. Datos fiscales del comercio','Usá los datos de tu propio comercio. El punto de venta debe estar habilitado para Facturación Electrónica por Web Services en ARCA.');
       data.append(form);
-      const extra=section('2. Datos complementarios','Revisá estos datos antes de solicitar la habilitación. Cada apartado se guarda por separado.');
+      const extra=section('2. Datos para el comprobante','Completá los datos que aparecerán en tus facturas. Se guardan por separado.');
       const extraNav=node('div');extraNav.className='vf-setup-links';extra.append(extraNav);
-      const actions=section('3. Guardar y verificar','Primero guardá los cambios. Después verificá la autorización otorgada en ARCA. Se te pedirá tu contraseña de VICORA sólo al confirmar cada acción.');
+      const actions=section('Guardar y verificar','Primero guardá los cambios. Después verificá la autorización otorgada en ARCA. Se te pedirá tu contraseña de VICORA sólo al confirmar cada acción.');
       const hint=node('p');hint.className='vf-setup-hint';hint.setAttribute('role','status');actions.append(hint,message);
       const footer=node('div');footer.className='vf-setup-actions';actions.append(footer);
       const save=node('button','Guardar datos');save.type='submit';save.dataset.action='save';save.setAttribute('form','vicoraFiscalSetupForm');form.id='vicoraFiscalSetupForm';save.disabled=true;
@@ -628,7 +691,6 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
         consent.append(enabled,consentCopy);form.append(consent);fields.enabled=enabled;controls.push(enabled);
         initial=values();
         nav('Datos del comprobante e Ingresos Brutos','Razón social, domicilio fiscal, Ingresos Brutos e inicio de actividades.',()=>offlineSetup(true,capability.completion_enabled===true));
-        if(capability.daily_enabled===true)nav('Condiciones fiscales de clientes e IVA de productos','Configurá los datos tributarios necesarios para tus ventas.',()=>taxSetup(api,db,business));
         async function execute(kind){
           if(busy||uncertain||generation!==installation||!profile||fields.representation.value!=='DELEGADA'||!view.d.open)return;
           if(kind==='verify'&&verifyButton.disabled)return;
