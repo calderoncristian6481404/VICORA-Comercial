@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-async function setup({enabled=true,version=2,representation='DELEGADA',issuerCondition='MONOTRIBUTO',saleCustomer=null,saleFailure=false,defaultVat=null,customerCondition=null}={}){
+async function setup({enabled=true,version=2,representation='DELEGADA',issuerCondition='MONOTRIBUTO',saleCustomer=null,saleFailure=false,defaultVat=null,customerCondition=null,capabilityFailures=0,storedRequest=null,requestReadFailure=false}={}){
  const dialogs=[],calls=[],auth=[],reads=[],button=element('button');const settings={receivers:{},products:{OTHER:5},branding:{logo_base64:'EXISTING'}};let token='MAIN',rejectAuth=false;
  let profile={version,issuer:'20123456789',condition:issuerCondition,point:4,representation,enabled,state:'REQUIERE_REVALIDACION'};
  function element(tag){
@@ -10,7 +10,7 @@ async function setup({enabled=true,version=2,representation='DELEGADA',issuerCon
  const document={getElementById:id=>id==='vicoraArcaConfiguracion'?button:null,createElement:element,head:element('head'),body:element('body')};
  const browser={VICORA_ARCA_CONFIG:{enabled:true,showSetup:true,apiOrigin:'https://fiscal.invalid'},confirm:()=>true,fetch:async(url,o)=>{
   const path=url.split('/').at(-1),method=o.method;calls.push({path,method,headers:o.headers,body:o.body?JSON.parse(o.body):null});let value;
-  if(path==='capabilities')value={preparation_enabled:true,configuration_enabled:true,document_types:[11],daily_enabled:true,completion_enabled:false,technical_representative:'20999999999'};
+  if(path==='capabilities'){if(capabilityFailures-->0)throw TypeError('unavailable');value={preparation_enabled:true,configuration_enabled:true,document_types:[11],daily_enabled:true,completion_enabled:false,technical_representative:'20999999999'};}
   else if(path==='enrollment'&&method==='GET')value={state:profile.state,environment:'PRODUCCION'};
   else if(path==='config'&&method==='GET')value={profile:{...profile}};
   else if(path==='config'&&method==='PUT'){profile={...profile,...JSON.parse(o.body),version:profile.version+1};value={profile:{...profile}};}
@@ -24,6 +24,7 @@ async function setup({enabled=true,version=2,representation='DELEGADA',issuerCon
  }};
  const db={auth:{getSession:async()=>({data:{session:{access_token:token}}}),getUser:async()=>({data:{user:{id:'SUBJECT',email:'synthetic@example.invalid'}}})},from:table=>{
   if(table==='usuarios')return {select:()=>({eq:()=>({limit:async()=>({data:[{id_negocio:'BIZ',rol:'ADMINISTRADOR',estado:'ACTIVO'}]})})})};
+  if(!saleFailure&&table==='vicora_arca_solicitudes_comercio'){reads.push(table);return {select:()=>({eq:(col,id)=>{assert.equal(col,'id_negocio');assert.equal(id,'BIZ');return {maybeSingle:async()=>requestReadFailure?{error:Error('unavailable')}:{data:storedRequest}}}}),upsert:()=>{throw Error('UNEXPECTED_WRITE')}};}
   assert.equal(saleFailure,true);reads.push(table);
   const scope=(col,id)=>{assert.equal(col,'id_negocio');assert.equal(id,'BIZ');
    if(table==='ventas')return {eq:(key,value)=>{assert.equal(key,'id_venta');assert.equal(value,'SALE');return {single:async()=>({data:{id_cliente:saleCustomer}})};}};
@@ -63,3 +64,7 @@ test('RI with confirmed 21% does not require individual product VAT',async()=>{c
 test('registered customer condition is reused instead of asking again',async()=>{const s=await openSaleReview({saleCustomer:'C1',customerCondition:5});assert.equal(all(s.review).filter(n=>n.tag==='select').length,0);assert.ok(!s.calls.some(c=>c.path==='request'));});
 
 test('commercial name is explicit, scoped, preserves fiscal metadata and never issues',async()=>{const s=await setup();const link=find(s.main,n=>n['aria-label']==='Abrir Nombre comercial');await link.onclick();for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));const d=s.dialogs[1];assert.ok(d);assert.equal(writes(s).length,0);field(d,'commercialName').value='VITALIA';await btn(d,'Guardar nombre comercial').onclick();const w=writes(s);assert.equal(w.length,1);assert.equal(w[0].path,'settings');assert.deepEqual(w[0].body,{version:9,data:{receivers:{},products:{OTHER:5},branding:{logo_base64:'EXISTING',commercial_name:'VITALIA'}}});assert.ok(!s.calls.some(c=>['request','prepare'].includes(c.path)));});
+
+test('a transient capability failure at login recovers the real fiscal settings when opening',async()=>{const s=await setup({capabilityFailures:1});assert.ok(all(s.main).some(n=>n.textContent==='Configuración · Facturación electrónica'));assert.ok(find(s.main,n=>n['aria-label']==='Abrir Nombre comercial'));assert.equal(writes(s).length,0);assert.equal(s.reads.length,0);});
+test('unavailable fiscal service loads the stored request automatically, protects submitted data, never grants issuance',async()=>{const s=await setup({capabilityFailures:2,storedRequest:{estado:'SOLICITADA',cuit_emisor:'20123456789',condicion_iva:'MONOTRIBUTO',punto_venta:4,representacion:'DELEGADA',razon_social:'Tienda',declara_responsabilidad:true}});assert.equal(field(s.main,'issuer').value,'20123456789');assert.equal(field(s.main,'point').value,'4');assert.equal(btn(s.main,'Guardar borrador').disabled,true);assert.equal(btn(s.main,'Enviar solicitud de habilitación').disabled,true);await btn(s.main,'Guardar borrador').onclick();assert.ok(all(s.main).some(n=>/estado de emisión no pudo verificarse/.test(n.textContent)));assert.equal(writes(s).length,0);assert.equal(s.browser.VICORA_ARCA_UI_HABILITADA,false);});
+test('failed request lookup cannot overwrite existing data; missing request permits new onboarding',async()=>{for(const fail of [true,false]){const s=await setup({capabilityFailures:2,requestReadFailure:fail});assert.equal(btn(s.main,'Guardar borrador').disabled,fail);assert.equal(btn(s.main,'Enviar solicitud de habilitación').disabled,fail);assert.equal(writes(s).length,0);}});
