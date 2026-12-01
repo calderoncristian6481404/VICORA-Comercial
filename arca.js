@@ -326,14 +326,16 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
   // Merchant onboarding is separate from invoice emission. Admin may explicitly
   // store a draft/request under its Supabase RLS business; never private keys.
   // No ARCA issuance, WSAA call, invoice number or CAE from this UI.
-  function offlineSetup(loadExisting=false,alreadyEnabled=false){
-    const view=dialog('Facturación electrónica · Alta de comercio');
+  function offlineSetup(loadExisting=false,alreadyEnabled=false,unverified=false){
+    let fallbackLoaded=!unverified,fallbackProtected=false;
+    const view=dialog(unverified?'Facturación electrónica · Solicitud y datos guardados':'Facturación electrónica · Alta de comercio');
     view.d.style.cssText='box-sizing:border-box;width:min(680px,calc(100vw - 20px));max-width:680px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #dfe5ef;border-radius:16px;padding:clamp(14px,3vw,26px);color:#243247;background:#fff;box-shadow:0 22px 70px #11182733';
     const heading=view.d.firstElementChild;
     if(heading)heading.style.cssText='font-size:clamp(19px,4vw,23px);line-height:1.25;margin:0 0 12px';
     const note=node('div');
     note.style.cssText='padding:11px 13px;background:#fef3c7;color:#713f12;border:1px solid #fde68a;border-radius:10px;margin:12px 0 18px;font-size:13px;line-height:1.5';
     note.textContent='ALTA DE COMERCIO · Podés guardar un borrador o enviar la solicitud de configuración para tu negocio. Esto NO habilita la emisión. ARCA y la numeración se verificarán después con el titular.';
+    if(unverified)note.textContent='No se pudo confirmar la configuración del servicio fiscal. Los datos de la solicitud no acreditan ni descartan una habilitación vigente. Se recuperarán los datos guardados; no se emitirá ningún comprobante.';
     view.d.append(note);
     function section(title,help){
       const wrap=node('section');wrap.style.cssText='margin:18px 0;padding:15px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px';
@@ -442,6 +444,12 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       };
     }
     function renderStatus(record){
+      if(unverified){
+        fallbackLoaded=true;fallbackProtected=!!record&&record.estado!=='BORRADOR';
+        message.style.color='#334155';
+        message.textContent=fallbackProtected?'Solicitud existente: '+record.estado+'. El estado de emisión no pudo verificarse. Por seguridad no se permite reemplazar esta solicitud desde la pantalla de respaldo. Volvé a abrir la configuración para consultar el servicio fiscal.':record?'Borrador recuperado. La autorización de emisión no está verificada.':'No hay solicitud guardada. Podés preparar una nueva solicitud; esto no habilita la emisión.';
+        return;
+      }
       if(!record){message.textContent='No hay una solicitud guardada para este comercio.';return;}
       message.style.color='#334155';
       message.textContent=alreadyEnabled?'Datos del comercio guardados. El servidor informó facturación habilitada; un cambio fiscal puede requerir una nueva verificación.':record.estado==='SOLICITADA'
@@ -452,7 +460,9 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     savedStatus.style.cssText='font-size:13px;color:#475569;margin:10px 0';
     view.d.append(savedStatus);
     const load=action('Cargar solicitud');
+    function syncFallback(){if(unverified){save.disabled=submit.disabled=!fallbackLoaded||fallbackProtected;}}
     load.onclick=async()=>{
+      if(unverified){fallbackLoaded=false;syncFallback();}
       load.disabled=true;
       try{
         const id=await member();
@@ -473,10 +483,10 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
         }
         renderStatus(data);
       }catch(_){message.textContent='No se pudieron cargar los datos. Comprobá tu sesión y conexión.';message.style.color='#991b1b';}
-      finally{load.disabled=false;}
+      finally{load.disabled=false;syncFallback();}
     };
     async function persist(submit,button){
-      if(generation!==installation)return;
+      if(generation!==installation||(unverified&&(!fallbackLoaded||fallbackProtected)))return;
       const v=values(),errors=[];
       if(submit){
         if(!/^[0-9]{11}$/.test(v.cuit_emisor||''))errors.push('CUIT de 11 dígitos');
@@ -504,7 +514,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       }catch(_){
         message.textContent='No se pudo guardar la solicitud. Revisá tu sesión o suscripción; si persiste, contactá a soporte VICORA.';
         message.style.color='#991b1b';
-      }finally{button.disabled=false;}
+      }finally{button.disabled=false;syncFallback();}
     }
     const save=action('Guardar borrador');
     save.onclick=()=>persist(false,save);
@@ -522,7 +532,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       }catch(_){message.textContent='No se pudo copiar automáticamente. Podés copiar el listado del apartado 3.';}
     };
     view.close.style.cssText='min-height:42px;padding:10px 13px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;cursor:pointer';
-    actions.append(view.close);view.d.append(message,actions);view.d.showModal();if(loadExisting)void load.onclick();
+    actions.append(view.close);view.d.append(message,actions);syncFallback();view.d.showModal();if(loadExisting)return load.onclick();
   }
   if(config?.showSetup===true && button && role==='ADMINISTRADOR'){
     button.hidden=false;
@@ -634,12 +644,17 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     if(after.error||after.data?.session?.access_token!==token||generation!==installation)throw new Error('La sesión cambió. Consultá el estado nuevamente.');
     return showStatus(body,value,false,token);
   };
-  let capability;try{capability=await refresh();}catch(_){return;}
-  if(button&&role==='ADMINISTRADOR'&&capability.configuration_enabled===true){
+  let capability;try{capability=await refresh();}catch(_){capability=null;}
+  if(button&&role==='ADMINISTRADOR'){
     let setupOpen=false;
     button.hidden=false;button.onclick=async()=>{
       if(setupOpen||generation!==installation)return;
       setupOpen=true;
+      // A failed login-time probe must not permanently select the onboarding screen.
+      // Retry read-only capabilities on opening, never granting fiscal rights locally.
+      try{capability=await refresh();}catch(_){capability=null;}
+      if(generation!==installation){setupOpen=false;return;}
+      if(capability?.configuration_enabled!==true){try{await offlineSetup(true,false,true);}finally{setupOpen=false;}return;}
       const view=dialog('Configuración · Facturación electrónica');view.d.className+=' vf-setup';
       view.d.addEventListener('close',()=>{setupOpen=false;},{once:true});
       view.d.append(node('p','Completá los datos fiscales del comercio y los datos para el comprobante. Después verificá tus permisos con ARCA. Guardar datos no habilita ni emite facturas.'));
