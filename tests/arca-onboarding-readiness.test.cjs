@@ -55,14 +55,14 @@ test('untrusted API origin still presents offline preview without authorization 
  const s=setup({enabled:true,apiOrigin:'http://example.invalid'});await s.browser.vicoraArcaInstalar({db:s.db,role:'ADMINISTRADOR'});
  assert.equal(s.button.hidden,false);s.button.onclick();assert.equal(s.events.dialogs.length,1);assert.equal(s.events.calls,0);
 });
-test('staged frontend release preserves the pilot until the managed backend is accepted',()=>{
+test('production frontend has no hard-coded pilot and retains the backend authorization',()=>{
  const cfg=fs.readFileSync(require.resolve('../arca.config.js'),'utf8');
  const page=fs.readFileSync(require.resolve('../index.html'),'utf8');
  const context={window:{}};vm.runInNewContext(cfg,context);
  const config=context.window.VICORA_ARCA_CONFIG;
- assert.equal(config.enabled,true);assert.equal(config.showSetup,true);assert.equal(new URL(config.apiOrigin).protocol,'https:');assert.equal(typeof config.pilotBusiness,'string');assert.ok(config.pilotBusiness.length>0);
- assert.ok(page.includes('arca.js?v=20261130-iva-incluido-v3'));
- assert.ok(page.includes('arca.config.js?v=20261128-experiencia-fiscal-v1'));
+ assert.equal(config.enabled,true);assert.equal(config.showSetup,true);assert.equal(new URL(config.apiOrigin).protocol,'https:');assert.equal(Object.hasOwn(config,'pilotBusiness'),false);
+ assert.ok(page.includes('arca.js?v=20261201-produccion-v1'));
+ assert.ok(page.includes('arca.config.js?v=20261201-produccion-v1'));
  assert.doesNotMatch(code,/localStorage\.setItem\([^)]*(token|password|profile)/i);
  assert.ok(!code.includes('/v1/fiscal/emit'));
  assert.ok(code.includes("vicora_arca_solicitudes_comercio"));

@@ -17,8 +17,8 @@ async function setup({enabled=true,version=2,representation='DELEGADA',issuerCon
   else if(path==='enrollment'&&method==='POST'){profile.state='HABILITADO';value={state:'HABILITADO',environment:'PRODUCCION'};}
   else if(saleFailure&&path==='status')value={status:'NO_DISPONIBLE'};
   else if(saleFailure&&path==='prepare')return {ok:false,json:async()=>({error:'DAILY_OPERATION_BLOCKED',can_send:false,runtime_enabled:false})};
-  else if(saleFailure&&path==='settings'&&method==='GET')value={version:9,data:settings};
-  else if(saleFailure&&path==='settings'&&method==='PUT')value={version:10,data:JSON.parse(o.body).data};
+  else if(path==='settings'&&method==='GET')value={version:9,data:settings};
+  else if(path==='settings'&&method==='PUT')value={version:10,data:JSON.parse(o.body).data};
   else throw Error('UNEXPECTED_FISCAL_CALL');
   return {ok:true,json:async()=>({...value,can_send:false,runtime_enabled:false})};
  }};
@@ -52,7 +52,7 @@ test('verification confirms identity and sends only saved version, never request
 test('rejected identity or changed session never sends writes',async()=>{for(const mode of ['reject','switchSession']){const s=await setup(),work=submit(s.main);await waitDialog(s);s[mode]();await confirm(s);await work;assert.equal(writes(s).length,0);}});
 test('no verification before saved enabled profile; historical representation never silently changes',async()=>{for(const opts of [{enabled:false},{version:0},{representation:'PROPIA'}]){const s=await setup(opts);assert.equal(btn(s.main,'Verificar permisos con ARCA').disabled,true);await btn(s.main,'Verificar permisos con ARCA').onclick();assert.equal(writes(s).length,0);if(opts.representation)assert.equal(field(s.main,'representation').value,'PROPIA');}});
 
-test('enrollment shows only issuer and invoice details, no customer/product metadata or logo controls',async()=>{const s=await setup();const allText=all(s.main).map(n=>n.textContent||'').join(' ');assert.ok(!/Condiciones fiscales de clientes|IVA de productos|Guardar logo|Quitar logo/i.test(allText));assert.ok(!all(s.main).some(n=>n.type==='file'));assert.equal(all(s.main).filter(n=>n.dataset.action==='section').length,1);assert.equal(writes(s).length,0);});
+test('enrollment shows only issuer and invoice details, no customer/product metadata or logo controls',async()=>{const s=await setup();const allText=all(s.main).map(n=>n.textContent||'').join(' ');assert.ok(!/Condiciones fiscales de clientes|IVA de productos|Guardar logo|Quitar logo/i.test(allText));assert.ok(!all(s.main).some(n=>n.type==='file'));assert.equal(all(s.main).filter(n=>n.dataset.action==='section').length,2);assert.equal(writes(s).length,0);});
 
 async function openSaleReview(opts){const s=await setup({...opts,saleFailure:true});s.main.close();await s.browser.vicoraArcaIniciarEmision({saleRef:'SALE'});assert.equal(s.dialogs.length,2);await btn(s.dialogs[1],'Revisar datos de esta venta').onclick();assert.equal(s.dialogs.length,3);return {...s,review:s.dialogs[2]};}
 test('C without identified customer never reads product catalog or requests tax metadata',async()=>{const s=await openSaleReview({});assert.deepEqual(s.reads,['ventas']);assert.equal(all(s.review).filter(n=>n.tag==='select').length,0);assert.ok(all(s.review).some(n=>/No se detectaron datos fiscales faltantes/.test(n.textContent)));assert.equal(writes(s).filter(c=>c.path==='settings').length,0);assert.equal(s.calls.filter(c=>c.path==='prepare').length,1);assert.ok(!s.calls.some(c=>c.path==='request'));});
@@ -61,3 +61,5 @@ test('A/B review only the missing product of the actual sale; no logo UI or auto
 
 test('RI with confirmed 21% does not require individual product VAT',async()=>{const s=await openSaleReview({issuerCondition:'RI',defaultVat:5});assert.equal(all(s.review).filter(n=>n.tag==='select').length,0);assert.ok(!s.calls.some(c=>c.path==='request'));});
 test('registered customer condition is reused instead of asking again',async()=>{const s=await openSaleReview({saleCustomer:'C1',customerCondition:5});assert.equal(all(s.review).filter(n=>n.tag==='select').length,0);assert.ok(!s.calls.some(c=>c.path==='request'));});
+
+test('commercial name is explicit, scoped, preserves fiscal metadata and never issues',async()=>{const s=await setup();const link=find(s.main,n=>n['aria-label']==='Abrir Nombre comercial');await link.onclick();for(let i=0;i<10;i++)await new Promise(r=>setImmediate(r));const d=s.dialogs[1];assert.ok(d);assert.equal(writes(s).length,0);field(d,'commercialName').value='VITALIA';await btn(d,'Guardar nombre comercial').onclick();const w=writes(s);assert.equal(w.length,1);assert.equal(w[0].path,'settings');assert.deepEqual(w[0].body,{version:9,data:{receivers:{},products:{OTHER:5},branding:{logo_base64:'EXISTING',commercial_name:'VITALIA'}}});assert.ok(!s.calls.some(c=>['request','prepare'].includes(c.path)));});

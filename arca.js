@@ -156,6 +156,34 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
     }
   };return api;
 }
+// Commercial branding is separate from issuer identity and historical fiscal PDFs.
+async function commercialNameSetup(api,token,guard){
+  const v=dialog('Nombre comercial del local'),msg=node('p');v.d.className+=' vf-setup';msg.setAttribute('role','status');
+  v.d.append(node('p','Nombre que aparecerá en los nuevos comprobantes. No modifica la razón social ni las facturas ya autorizadas.'),msg);
+  let busy=false,uncertain=false;
+  v.close.onclick=()=>{if(!busy)v.d.close();};
+  v.d.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  v.d.append(v.close);v.d.showModal();
+  try{
+    await guard();const result=await api.taxSettings(token);await guard();if(!v.d.open)return;
+    const {version,data}=result;
+    if(!Number.isSafeInteger(version)||version<0||!data||typeof data.receivers!=='object'||typeof data.products!=='object')throw new Error();
+    const label=node('label');label.className='vf-setup-field';const input=node('input');input.name='commercialName';input.maxLength=160;input.value=data.branding?.commercial_name||'';
+    label.append(node('span','Nombre comercial'),input);v.d.insertBefore(label,msg);
+    const save=node('button','Guardar nombre comercial');v.d.insertBefore(save,v.close);
+    save.onclick=async()=>{
+      if(busy||uncertain||!v.d.open)return;
+      const name=input.value.trim();if(!name||name.length>160){msg.textContent='Ingresá el nombre comercial del local.';return;}
+      busy=true;save.disabled=input.disabled=v.close.disabled=true;
+      try{
+        await guard();const next=structuredClone(data);next.branding={...(next.branding||{}),commercial_name:name};
+        await api.saveTaxSettings(version,next,token);await guard();
+        uncertain=true;msg.textContent='Nombre guardado para nuevos comprobantes. No se emitió ninguna factura.';
+      }catch(_){uncertain=true;msg.textContent='No se pudo confirmar el cambio. Cerrá y consultá nuevamente antes de reintentar.';}
+      finally{busy=false;v.close.disabled=false;}
+    };
+  }catch(_){msg.textContent='No se pudo consultar el nombre comercial. No se modificaron datos.';}
+}
 // Fiscal metadata is requested only for the actual sale, never during enrollment.
 async function taxSetup(api,db,business,saleRef,issuerCondition,token,guard){
   const v=dialog('Revisar datos fiscales de esta venta'),msg=node('p');v.d.className+=' vf-setup';msg.setAttribute('role','status');
@@ -519,7 +547,6 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     root.VICORA_ARCA_UI_HABILITADA=false;
     const capability=await api.capabilities(expectedToken);
     if(generation!==installation)throw new Error('La sesión cambió. Volvé a consultar desde la venta.');
-    if(config.pilotBusiness!==undefined&&business!==config.pilotBusiness&&capability.daily_enabled!==true)throw new Error('La conexión fiscal de este comercio todavía no está habilitada.');
     root.VICORA_ARCA_UI_HABILITADA=capability.preparation_enabled===true;
     return capability;
   }
@@ -698,6 +725,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
         consent.append(enabled,consentCopy);form.append(consent);fields.enabled=enabled;controls.push(enabled);
         initial=values();
         nav('Datos del comprobante e Ingresos Brutos','Razón social, domicilio fiscal, Ingresos Brutos e inicio de actividades.',()=>offlineSetup(true,capability.completion_enabled===true));
+        nav('Nombre comercial','Nombre del local para nuevos comprobantes, sin modificar la razón social.',()=>commercialNameSetup(api,token,sameSession));
         async function execute(kind){
           if(busy||uncertain||generation!==installation||!profile||fields.representation.value!=='DELEGADA'||!view.d.open)return;
           if(kind==='verify'&&verifyButton.disabled)return;
