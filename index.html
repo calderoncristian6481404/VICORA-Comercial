@@ -2116,7 +2116,7 @@ tbody tr[hidden]{display:none!important}
 
 
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="proveedores.js?v=20261112-consulta-v1" defer></script><script src="compras.js?v=20261112-consulta-v1" defer></script><script src="solo_lectura.js?v=20261112-modo-consulta-v1" defer></script><script src="ventas.js?v=20261129-colores-comprobantes-v2" defer></script><script src="arca.config.js?v=20261128-experiencia-fiscal-v1" defer></script><script src="arca.js?v=20261130-alta-minima-v2" defer></script><script src="pagos.js?v=20261112-consulta-v1" defer></script><script src="cobros.js?v=20261112-consulta-v1" defer></script><script src="caja.js?v=20261112-consulta-v1" defer></script><script src="reportes.js?v=20261012-gastos-reportes-v2" defer></script><script src="gastos.js?v=20261112-consulta-v1" defer></script><script src="presupuestos.js?v=20261112-consulta-v1" defer></script><script src="inicio.js?v=20261012-dashboard-v1" defer></script><script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="proveedores.js?v=20261112-consulta-v1" defer></script><script src="compras.js?v=20261112-consulta-v1" defer></script><script src="solo_lectura.js?v=20261112-modo-consulta-v1" defer></script><script src="ventas.js?v=20261129-colores-comprobantes-v2" defer></script><script src="arca.config.js?v=20261201-produccion-v1" defer></script><script src="arca.js?v=20261201-produccion-v1" defer></script><script src="pagos.js?v=20261112-consulta-v1" defer></script><script src="cobros.js?v=20261112-consulta-v1" defer></script><script src="caja.js?v=20261112-consulta-v1" defer></script><script src="reportes.js?v=20261012-gastos-reportes-v2" defer></script><script src="gastos.js?v=20261112-consulta-v1" defer></script><script src="presupuestos.js?v=20261112-consulta-v1" defer></script><script src="inicio.js?v=20261012-dashboard-v1" defer></script><script>
 'use strict';
 const SUPABASE_URL='https://nxdimgzcsjnjjdfdpatp.supabase.co';
 const SUPABASE_PUBLIC_KEY='sb_publishable_4LbyNm4vT3qBh6v6OIjB4Q_IDb4OpRB';
@@ -2282,9 +2282,12 @@ async function vicoraExigirSuscripcionVigente(){
   if(!ok)throw new Error('Suscripción vencida o suspendida. Podés consultar tu historial y renovar desde Mi suscripción.');
   return true;
 }
+const VICORA_CONDICIONES_IVA=[['','Sin definir'],['5','Consumidor final'],['1','Responsable inscripto'],['6','Monotributista'],['4','Exento'],['7','No categorizado'],['10','IVA liberado · Ley 19.640'],['13','Monotributista social'],['15','IVA no alcanzado'],['16','Trabajador independiente promovido']];
+function vicoraOpcionesFiscales(opciones,valor){return opciones.map(([codigo,nombre])=>'<option value="'+esc(codigo)+'" '+(String(valor??'')===codigo?'selected':'')+'>'+esc(nombre)+'</option>').join('');}
+function clienteCondicionIVA(valor){return VICORA_CONDICIONES_IVA.find(([codigo])=>codigo===String(valor??''))?.[1]||'Sin definir';}
 async function obtenerClientesDB(){
  await clienteVerificarAcceso();
- const {data,error}=await db.from('clientes').select('id_negocio,id_cliente,nombre,apellido,documento,telefono,email,direccion,localidad,provincia,fecha_alta,estado').eq('id_negocio',perfil.id_negocio).order('fecha_alta',{ascending:false}).limit(1000);
+ const {data,error}=await db.from('clientes').select('id_negocio,id_cliente,nombre,apellido,documento,telefono,email,direccion,localidad,provincia,fecha_alta,estado,condicion_iva_receptor').eq('id_negocio',perfil.id_negocio).order('fecha_alta',{ascending:false}).limit(1000);
  if(error)throw error;
  if((data||[]).some(c=>c.id_negocio!==perfil.id_negocio))throw new Error('RLS devolvió datos de otro negocio. Se bloqueó la operación.');
  return data||[];
@@ -2313,7 +2316,7 @@ function cerrarClienteModal(){const m=$('clientesModal');if(m)m.innerHTML='';}
 function abrirClienteFormulario(id=''){if(vicoraBloquearEdicion())return;
  const c=id?clientePorId(id):null;if(id&&!c)return clienteMensaje('No se encontró el cliente.',true);
  const campos=[['nombre','Nombre *'],['apellido','Apellido *'],['documento','Documento'],['telefono','Teléfono'],['email','Correo electrónico'],['direccion','Dirección'],['localidad','Localidad'],['provincia','Provincia']];
- $('clientesModal').innerHTML=`<div class="vi-client-overlay" role="presentation"><div class="vi-client-dialog" role="dialog" aria-modal="true" aria-label="${id?'Editar':'Nuevo'} cliente"><h2>${id?'Editar cliente':'Nuevo cliente'}</h2><form id="clienteForm" onsubmit="guardarCliente(event,'${esc(id)}')"><div class="vi-client-fields">${campos.map(([k,label])=>`<label>${label}<input name="${k}" ${k==='email'?'type="email"':''} ${k==='nombre'||k==='apellido'?'required maxlength="120"':'maxlength="250"'} value="${esc(c?.[k]||(k==='provincia'?'Córdoba':''))}"></label>`).join('')}</div><div id="clienteModalError" class="vi-client-alert err" hidden></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" onclick="cerrarClienteModal()">Cancelar</button><button id="guardarClienteBtn" type="submit" class="vi-client-btn">Guardar</button></div></form></div></div>`;
+ $('clientesModal').innerHTML=`<div class="vi-client-overlay" role="presentation"><div class="vi-client-dialog" role="dialog" aria-modal="true" aria-label="${id?'Editar':'Nuevo'} cliente"><h2>${id?'Editar cliente':'Nuevo cliente'}</h2><form id="clienteForm" onsubmit="guardarCliente(event,'${esc(id)}')"><div class="vi-client-fields">${campos.map(([k,label])=>`<label>${label}<input name="${k}" ${k==='email'?'type="email"':''} ${k==='nombre'||k==='apellido'?'required maxlength="120"':'maxlength="250"'} value="${esc(c?.[k]||(k==='provincia'?'Córdoba':''))}"></label>`).join('')}<label>Condición frente al IVA (opcional)<select name="condicion_iva_receptor">${vicoraOpcionesFiscales(VICORA_CONDICIONES_IVA,c?.condicion_iva_receptor)}</select><small>Se usa para la factura electrónica. Si no la conocés, dejala sin definir.</small></label></div><div id="clienteModalError" class="vi-client-alert err" hidden></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" onclick="cerrarClienteModal()">Cancelar</button><button id="guardarClienteBtn" type="submit" class="vi-client-btn">Guardar</button></div></form></div></div>`;
 }
 async function generarClienteId(){
  const {data,error}=await db.from('clientes').select('id_cliente').eq('id_negocio',perfil.id_negocio).order('id_cliente',{ascending:false}).limit(1);
@@ -2328,6 +2331,7 @@ async function guardarCliente(event,id){
  const datos={nombre:v('nombre'),apellido:v('apellido'),documento:v('documento'),telefono:v('telefono'),email:v('email'),direccion:v('direccion'),localidad:v('localidad'),provincia:v('provincia')};
  try{
   if(!datos.nombre||!datos.apellido)throw new Error('Nombre y apellido son obligatorios.');
+  const condicion=v('condicion_iva_receptor');if(!VICORA_CONDICIONES_IVA.some(([k])=>k===condicion))throw new Error('Revisá la condición frente al IVA.');datos.condicion_iva_receptor=condicion?Number(condicion):null;
   await clienteVerificarAcceso();
   let error=null;
   if(id){
@@ -2344,7 +2348,7 @@ async function guardarCliente(event,id){
 async function verFichaCliente(id){
  const c=clientePorId(id);if(!c)return;
  const modal=$('clientesModal');if(!modal)return;
- const campos=[['ID',c.id_cliente],['Nombre',c.nombre],['Apellido',c.apellido],['Documento',c.documento],['Teléfono',c.telefono],['Email',c.email],['Dirección',c.direccion],['Localidad',c.localidad],['Provincia',c.provincia],['Fecha de alta',clienteFecha(c.fecha_alta)],['Estado',c.estado]];
+ const campos=[['ID',c.id_cliente],['Nombre',c.nombre],['Apellido',c.apellido],['Documento',c.documento],['Condición frente al IVA',clienteCondicionIVA(c.condicion_iva_receptor)],['Teléfono',c.telefono],['Email',c.email],['Dirección',c.direccion],['Localidad',c.localidad],['Provincia',c.provincia],['Fecha de alta',clienteFecha(c.fecha_alta)],['Estado',c.estado]];
  const nombre=String(c.nombre||'')+' '+String(c.apellido||'');
  modal.innerHTML=`<div class="vi-client-overlay"><div class="vi-client-dialog" role="dialog" aria-modal="true" aria-label="Ficha de cliente" style="max-width:800px"><h2>Ficha del cliente</h2><div class="vi-client-details">${campos.map(([k,v])=>`<div><small>${esc(k)}</small><strong>${esc(v||'—')}</strong></div>`).join('')}</div><section style="margin-top:20px"><h3>Cuenta corriente</h3><div id="clienteCuentaDetalle">Consultando saldo y movimientos...</div></section><div class="vi-client-footer"><button class="vi-client-btn alt" style="background:#dc2626!important;border-color:#dc2626!important;color:white!important" onclick="cerrarClienteModal()">Cerrar</button><button class="vi-client-btn" onclick="abrirClienteFormulario('${esc(id)}')">Editar</button></div></div></div>`;
  const destino=$('clienteCuentaDetalle');
@@ -2417,11 +2421,15 @@ function productoEstadoStock(p){
  return {clase:'',texto:'Disponible'};
 }
 function productoPorId(id){return productosActuales.find(p=>p.id_producto===id);}
+const VICORA_IVA_PRODUCTOS=[['','Sin excepción (usar configuración fiscal existente)'],['GENERAL','Usar IVA general confirmado del comercio'],['5','21%'],['4','10,5%'],['6','27%'],['8','5%'],['9','2,5%'],['3','0%'],['EXENTO','Exento'],['NO_GRAVADO','No gravado']];
+let productoFiscalRI=null;
 async function obtenerProductosDB(){
  await productoVerificarAcceso();
+ const fiscalBusiness=perfil.id_negocio;productoFiscalRI=null;
+ try{const r=await db.from('vicora_arca_solicitudes_comercio').select('condicion_iva').eq('id_negocio',fiscalBusiness).maybeSingle();if(!r.error&&perfil.id_negocio===fiscalBusiness&&r.data?.condicion_iva==='RI')productoFiscalRI=fiscalBusiness;}catch(_){}
  const todos=[];let desde=0;
  while(true){
-  const {data,error}=await db.from('productos').select('id_negocio,id_producto,codigo,nombre,descripcion,categoria,unidad_medida,marca,unidad,precio_compra,precio_venta,stock,stock_minimo,fecha_alta,estado').eq('id_negocio',perfil.id_negocio).order('id_producto',{ascending:true}).range(desde,desde+999);
+  const {data,error}=await db.from('productos').select('id_negocio,id_producto,codigo,nombre,descripcion,categoria,unidad_medida,marca,unidad,precio_compra,precio_venta,stock,stock_minimo,fecha_alta,estado,iva_fiscal').eq('id_negocio',perfil.id_negocio).order('id_producto',{ascending:true}).range(desde,desde+999);
   if(error)throw error;
   if((data||[]).some(p=>p.id_negocio!==perfil.id_negocio))throw new Error('La consulta devolvió productos de otro negocio. Operación bloqueada.');
   todos.push(...(data||[]));
@@ -2475,14 +2483,15 @@ function cerrarProductoModal(){const m=$('productosModal');if(m)m.innerHTML='';}
 function abrirProductoFormulario(id=''){if(vicoraBloquearEdicion())return;
  const p=id?productoPorId(id):null;
  if(id&&!p){notificarVicora('Producto no encontrado','Actualizá el listado e intentá nuevamente.','error');return;}
- const campos=[['codigo','Código de barras / Código comercial','text'],['nombre','Nombre *','text'],['descripcion','Descripción','text'],['categoria','Categoría','text'],['marca','Marca','text'],['precio_compra','Precio de compra','number'],['precio_venta','Precio de venta','number'],['stock','Stock inicial','number'],['stock_minimo','Stock mínimo','number']];
+ const campos=[['codigo','Código de barras / Código comercial','text'],['nombre','Nombre *','text'],['descripcion','Descripción','text'],['categoria','Categoría','text'],['marca','Marca','text'],['precio_compra','Precio de compra','number'],['precio_venta','Precio de venta final (IVA incluido si corresponde)','number'],['stock','Stock inicial','number'],['stock_minimo','Stock mínimo','number']];
  const input=([k,label,t])=>`<label>${esc(label)}<input name="${k}" type="${t}" ${t==='number'?'step="0.001" min="0" inputmode="decimal"':'maxlength="250"'} ${k==='nombre'?'required':''} value="${esc(p?.[k]??(t==='number'?'0':''))}"></label>`;
  const presentaciones=['Botella','Caja','Paquete','Bolsa','Lata','Bidón','Rollo','A granel','Frasco','Pote','Sachet','Blíster','Unidad individual'];
  const presentacionActual=String(p?.unidad||'');
  const presentacionBase=presentaciones.includes(presentacionActual)?presentacionActual:(presentacionActual?'Personalizada':'');
  const presentacionSelector=`<label>Presentación del producto (opcional)<select id="productoPresentacionTipo"><option value="">Seleccionar presentación</option>${presentaciones.map(x=>`<option value="${esc(x)}" ${x===presentacionBase?'selected':''}>${esc(x)}</option>`).join('')}<option value="Personalizada" ${presentacionBase==='Personalizada'?'selected':''}>Otra / Personalizada</option></select></label><label id="productoPresentacionDetalleWrap">Detalle de presentación (opcional)<input id="productoPresentacionDetalle" name="unidad" type="text" maxlength="250" placeholder="Ej.: Botella de 2,25 litros" value="${esc(presentacionActual)}"></label>`;
+ const fiscalExtra=(productoFiscalRI===perfil.id_negocio||p?.iva_fiscal)?'<details style="grid-column:1/-1"><summary style="cursor:pointer;font-weight:600">Excepción fiscal del producto (opcional)</summary><label>Tratamiento de IVA<select name="iva_fiscal">'+vicoraOpcionesFiscales(VICORA_IVA_PRODUCTOS,p?.iva_fiscal)+'</select><small>No modifica el precio final. Usalo únicamente si el producto tiene una alícuota distinta o necesita cambiar un tratamiento anterior.</small></label></details>':'';
  const unidades=PRODUCTOS_UNIDADES.includes(p?.unidad_medida)?PRODUCTOS_UNIDADES:[...PRODUCTOS_UNIDADES,String(p?.unidad_medida||'Unidad')];
- $('productosModal').innerHTML=`<div class="vi-client-overlay"><div class="vi-client-dialog" role="dialog" aria-modal="true" aria-label="${id?'Editar':'Nuevo'} producto"><h2>${id?'Editar producto':'Nuevo producto'}</h2><form id="productoForm"><div class="vi-client-fields vi-producto-fields">${campos.slice(0,5).map(input).join('')}<label>Unidad de medida *<select name="unidad_medida" required>${unidades.map(u=>`<option value="${esc(u)}" ${u===(p?.unidad_medida||'Unidad')?'selected':''}>${esc(u)}</option>`).join('')}</select></label>${presentacionSelector}${campos.slice(5).filter(([k])=>!id||k!=='stock').map(input).join('')}${id?`<div style="grid-column:1/-1;padding:12px;border:1px solid #bfdbfe;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px"><strong>Stock actual: ${esc(productoCantidad(p.stock))}</strong><div style="margin-top:5px">Las existencias no se modifican al editar este producto. Usá el botón «Ajustar stock» del listado para registrar entradas o salidas.</div></div>`:''}</div><div id="productoModalError" class="vi-client-alert err" hidden></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="cancelarProductoBtn">Cancelar</button><button id="guardarProductoBtn" type="submit" class="vi-client-btn">Guardar</button></div></form></div></div>`;
+ $('productosModal').innerHTML=`<div class="vi-client-overlay"><div class="vi-client-dialog" role="dialog" aria-modal="true" aria-label="${id?'Editar':'Nuevo'} producto"><h2>${id?'Editar producto':'Nuevo producto'}</h2><form id="productoForm"><div class="vi-client-fields vi-producto-fields">${campos.slice(0,5).map(input).join('')}<label>Unidad de medida *<select name="unidad_medida" required>${unidades.map(u=>`<option value="${esc(u)}" ${u===(p?.unidad_medida||'Unidad')?'selected':''}>${esc(u)}</option>`).join('')}</select></label>${presentacionSelector}${campos.slice(5).filter(([k])=>!id||k!=='stock').map(input).join('')}${fiscalExtra}${id?`<div style="grid-column:1/-1;padding:12px;border:1px solid #bfdbfe;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:13px"><strong>Stock actual: ${esc(productoCantidad(p.stock))}</strong><div style="margin-top:5px">Las existencias no se modifican al editar este producto. Usá el botón «Ajustar stock» del listado para registrar entradas o salidas.</div></div>`:''}</div><div id="productoModalError" class="vi-client-alert err" hidden></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="cancelarProductoBtn">Cancelar</button><button id="guardarProductoBtn" type="submit" class="vi-client-btn">Guardar</button></div></form></div></div>`;
  const tipoPresentacion=$('productoPresentacionTipo');
  const detallePresentacion=$('productoPresentacionDetalle');
  tipoPresentacion.addEventListener('change',()=>{
@@ -2511,6 +2520,7 @@ async function guardarProducto(event,id){
  const num=k=>{const raw=v(k);if(raw==='')return 0;const n=Number(raw);if(!Number.isFinite(n)||n<0)throw new Error('Revisá el valor de '+k.replaceAll('_',' ')+'.');return n;};
  try{
   const datos={codigo:v('codigo'),nombre:v('nombre'),descripcion:v('descripcion'),categoria:v('categoria'),unidad_medida:v('unidad_medida'),marca:v('marca'),unidad:v('unidad'),precio_compra:num('precio_compra'),precio_venta:num('precio_venta'),stock_minimo:num('stock_minimo')};
+  if(fd.has('iva_fiscal')){const code=v('iva_fiscal');if(!VICORA_IVA_PRODUCTOS.some(([k])=>k===code))throw new Error('Revisá el tratamiento IVA.');datos.iva_fiscal=code||null;}
   if(!id)datos.stock=num('stock');
   if(!datos.nombre)throw new Error('El nombre del producto es obligatorio.');
   if(!datos.unidad_medida)throw new Error('Seleccioná la unidad de medida.');

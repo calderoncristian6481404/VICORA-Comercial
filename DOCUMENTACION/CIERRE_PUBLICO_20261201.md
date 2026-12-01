@@ -1,0 +1,3 @@
+# Cierre de interfaz fiscal · 1/12/2026
+
+La aceptación autenticada del servidor de VITALIA verificó producción, capacidades, settings y lectura de dos facturas C existentes en A4 y 80 mm sin nuevas emisiones. Se retira el filtro local del piloto: el backend sigue siendo la autoridad exclusiva del ámbito y los permisos. Se agrega el nombre comercial mediante settings con versión, sesión vinculada, conservación de los datos fiscales existentes y sin modificar documentos históricos. Se conserva el contrato de IVA incluido y la representación delegada. No se acredita una nueva alta A/B ni publicación hasta verificar CI y Pages.

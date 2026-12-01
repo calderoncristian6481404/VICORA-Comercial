@@ -1,0 +1,3 @@
+# Candidato dependiente de SQL privado
+
+NO FUSIONAR hasta que las tres columnas opcionales y el nuevo servidor estén aceptados. Clientes guarda una condición IVA opcional en la misma operación existente; no se repiten datos. RI confirma IVA general 21% incluido una vez en Datos del comprobante; Productos tiene excepción opcional sólo para comercios RI o productos con excepción existente. Monotributo no pide IVA. Se conservan precios, stock, caja, ventas y permisos actuales. Los datos de cliente y producto se recuperan desde la venta en el servidor. No se presume tasa ni condición fiscal. No desplegar sobre esquema antiguo.
