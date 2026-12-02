@@ -9,13 +9,32 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
   const budget=path=>['capabilities','settings','config'].includes(path)?Math.min(timeoutMs,15000):timeoutMs;
   const pendingStates=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'];
   function diagnostic(stage,start,category){try{onDiagnostic({stage,duration_ms:Math.max(0,Date.now()-start),category});}catch(_){} }
+  // This local presentation state is not an ARCA response or authorization.
+  const waiting=()=>({status:'CONFIRMACION_PENDIENTE',authorization_verified:false,document_available:false,can_send:false,runtime_enabled:false});
+  const recovering=value=>pendingStates.includes(value?.status)||value?.status==='CONFIRMACION_PENDIENTE';
+  const finalState=value=>['AUTORIZADO_PROD_VERIFICADO','AUTORIZADO_HOMO_VERIFICADO','RECHAZADO','CONFLICTO_BLOQUEADO'].includes(value?.status);
   async function recover(body,expectedToken,credit,value){
-    for(let n=0;n<Math.min(5,Math.max(0,recoveryAttempts))&&pendingStates.includes(value.status);n++){
-      await sleep(Math.max(0,recoveryDelayMs));await boundSession(expectedToken);
-      try{value=await (credit?api.creditStatus(body,expectedToken):api.status(body,expectedToken));
-        if(pendingStates.includes(value.status))value=await (credit?api.creditReconcile(body,expectedToken):api.reconcile(body,expectedToken));
-      }catch(error){await boundSession(expectedToken);/* retain uncertainty, never retry issuance */}
-    }return value;
+    let known=pendingStates.includes(value.status),consultNow=known;
+    for(let n=0;n<Math.min(5,Math.max(0,recoveryAttempts))&&recovering(value);n++){
+      await sleep(n===0&&consultNow?0:Math.max(0,recoveryDelayMs));
+      await boundSession(expectedToken);
+      try{
+        // An authentic pending response already identifies a committed attempt:
+        // no redundant status round-trip or artificial delay before consultation.
+        if(!consultNow){
+          const observed=await (credit?api.creditStatus(body,expectedToken):api.status(body,expectedToken));
+          if(finalState(observed))return observed;
+          if(pendingStates.includes(observed.status)){known=true;value=observed;}
+          else continue; // a temporary blocked/missing state is not proof of no send
+        }
+        consultNow=false;
+        if(known){
+          const result=await (credit?api.creditReconcile(body,expectedToken):api.reconcile(body,expectedToken));
+          if(finalState(result)||pendingStates.includes(result.status))value=result;
+        }
+      }catch(error){consultNow=false;await boundSession(expectedToken);/* consult only; never retry issuance */}
+    }
+    return value;
   }
   const states=['NO_DISPONIBLE','PREPARADO_NO_EMITIDO','RESULTADO_INCIERTO','BLOQUEADO','EMISION_BLOQUEADA','RECHAZADO','CONFLICTO_BLOQUEADO','DEMO_CONCILIADO_NO_FISCAL','AUTORIZADO_HOMO_VERIFICADO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA','AUTORIZADO_PROD_VERIFICADO'];
   function checkedStatus(value){
@@ -40,8 +59,15 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
     const token=(await boundSession(expectedToken)).access_token,key=(credit?'credit-flow|':'invoice-flow|')+token+'|'+body?.saleRef;
     if(workflows.has(key))return workflows.get(key);
     const work=(async()=>{let value;try{value=await (credit?api.creditRequest(body,token):api.requestAuthorization(body,token));}
-      catch(error){try{value=await (credit?api.creditStatus(body,token):api.status(body,token));}catch(_){throw error;}
-        if(!pendingStates.includes(value.status)&&!['AUTORIZADO_PROD_VERIFICADO','AUTORIZADO_HOMO_VERIFICADO'].includes(value.status))throw error;}
+      catch(error){
+        await boundSession(token);
+        try{value=await (credit?api.creditStatus(body,token):api.status(body,token));}
+        catch(_){await boundSession(token);if(!error.fiscalUncertain)throw error;value=waiting();}
+        if(!pendingStates.includes(value.status)&&!finalState(value)){
+          if(!error.fiscalUncertain)throw error;
+          value=waiting();
+        }
+      }
       const result=await recover(body,token,credit,value);await boundSession(token);return result;
     })().finally(()=>workflows.delete(key));workflows.set(key,work);return work;
   }
@@ -52,14 +78,19 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
     try{
       const response=await fetchImpl(origin+'/v1/fiscal/'+path,{method,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,
         headers:{Authorization:'Bearer '+token,...(businessContext?{'X-Vicora-Context':businessContext}:{}),...(body?{'Content-Type':'application/json'}:{}),...(reauth?{'X-Vicora-Reauth':reauth}:{})},...(body?{body:JSON.stringify(body)}:{})});
+      if(!response.ok){
+        const e=new Error(response.status>=500?'La respuesta fiscal aún no pudo confirmarse. No reenvíes.':'La operación fiscal está bloqueada. Revisá permisos y configuración; la venta no se vuelve a registrar.');
+        e.fiscalUncertain=response.status>=500;throw e;
+      }
       const value=await response.json();
-      if(!response.ok)throw new Error('La operación fiscal está bloqueada. Revisá permisos y configuración; la venta no se vuelve a registrar.');
       if(value.can_send!==false||value.runtime_enabled!==false)throw new Error('Respuesta fiscal no válida.');
       diagnostic(path,started,'OK');return value;
     }catch(error){
       diagnostic(path,started,error.name==='AbortError'?'TIMEOUT':'UNAVAILABLE');
-      if(error?.name==='AbortError')throw new Error('El resultado todavía está siendo verificado. Tu venta ya está registrada; no se reenvió la solicitud.');
-      if(error instanceof TypeError)throw new Error('Conexión fiscal no disponible. La venta ya registrada no cambia.');
+      if(error?.name==='AbortError'||error instanceof TypeError||error instanceof SyntaxError){
+        const e=new Error('El resultado todavía está siendo verificado. Tu venta ya está registrada; no se reenvió la solicitud.');
+        e.fiscalUncertain=true;throw e;
+      }
       throw error;
     }finally{clearTimeout(timer);}
   }
@@ -123,6 +154,10 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
     },
     async creditReconcile(body,expectedToken){if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Venta requerida.');return checkedCredit(await request('credit/reconcile','POST',body,(await boundSession(expectedToken)).access_token));},
     async creditAuthorizeAndConfirm(body,expectedToken){return complete(body,expectedToken,true);},
+    async confirmPending(body,expectedToken,credit=false){
+      const token=(await boundSession(expectedToken)).access_token;
+      const value=await recover(body,token,credit,waiting());await boundSession(token);return value;
+    },
     async creditDocument(body,format,expectedToken){
       if(!['A4','80mm'].includes(format))throw new Error('Formato no disponible.');const status=await this.creditStatus(body,expectedToken);
       if(status.status!=='AUTORIZADO_PROD_VERIFICADO'||![3,8,13].includes(status.receipt?.kind)||status.authorization_verified!==true||status.document_available!==true)throw new Error('Nota de crédito sin CAE verificado.');
@@ -567,7 +602,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     await guardView();
     const creditLetter=({3:'A',8:'B',13:'C'})[value.receipt?.kind||value.document_type]||'C';const view=dialog(credit?'Nota de Crédito '+creditLetter+' total':'Estado del comprobante');
     if([1,6,11].includes(value.document_type))view.d.append(node('p','Tipo '+({1:'A',6:'B',11:'C'})[value.document_type]+' determinado por el servidor fiscal.'));
-    const labels={NO_DISPONIBLE:'No hay una preparación disponible.',PREPARADO_NO_EMITIDO:'Preparada: no emitida, sin CAE.',EMISION_BLOQUEADA:'Preparada; autorización fiscal deshabilitada.',RESULTADO_INCIERTO:'Resultado incierto. No reenviar; requiere conciliación.',BLOQUEADO:'Operación bloqueada. Requiere revisión.',CONFLICTO_BLOQUEADO:'Respuestas contradictorias. Operación bloqueada sin reenvío.',RECHAZADO:'Solicitud rechazada. No se reenvía automáticamente.',DEMO_CONCILIADO_NO_FISCAL:'Ensayo conciliado. NO FISCAL: no tiene CAE auténtico ni documento fiscal.',AUTORIZADO_HOMO_VERIFICADO:'Autorización de homologación verificada; no es emisión de producción.',PENDIENTE_CONCILIACION:'Solicitud fiscal registrada; falta verificar el resultado con ARCA. No reenviar.',CONSULTA_REGISTRADA:'Consulta registrada; se está verificando el comprobante.',AUTORIZADO_PROD_VERIFICADO:'Comprobante ARCA verificado en producción; CAE validado mediante consulta independiente.'};
+    const labels={CONFIRMACION_PENDIENTE:'La autorización está en verificación. No vuelvas a emitir el comprobante.',NO_DISPONIBLE:'No hay una preparación disponible.',PREPARADO_NO_EMITIDO:'Preparada: no emitida, sin CAE.',EMISION_BLOQUEADA:'Preparada; autorización fiscal deshabilitada.',RESULTADO_INCIERTO:'Resultado incierto. No reenviar; requiere conciliación.',BLOQUEADO:'Operación bloqueada. Requiere revisión.',CONFLICTO_BLOQUEADO:'Respuestas contradictorias. Operación bloqueada sin reenvío.',RECHAZADO:'Solicitud rechazada. No se reenvía automáticamente.',DEMO_CONCILIADO_NO_FISCAL:'Ensayo conciliado. NO FISCAL: no tiene CAE auténtico ni documento fiscal.',AUTORIZADO_HOMO_VERIFICADO:'Autorización de homologación verificada; no es emisión de producción.',PENDIENTE_CONCILIACION:'Solicitud fiscal registrada; falta verificar el resultado con ARCA. No reenviar.',CONSULTA_REGISTRADA:'Consulta registrada; se está verificando el comprobante.',AUTORIZADO_PROD_VERIFICADO:'Comprobante ARCA verificado en producción; CAE validado mediante consulta independiente.'};
     const statusMessage=node('p',labels[value.status]||'Preparada, sin emisión.');statusMessage.dataset.state=value.authorization_verified===true?'success':['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(value.status)?'pending':['RECHAZADO','BLOQUEADO','CONFLICTO_BLOQUEADO'].includes(value.status)?'error':'pending';view.d.append(statusMessage,node('p','La venta ya fue registrada una sola vez. El ticket VICORA es NO FISCAL.'));
     if(['AUTORIZADO_HOMO_VERIFICADO','AUTORIZADO_PROD_VERIFICADO'].includes(value.status)&&value.authorization_verified===true&&value.document_available===true){
       if(value.receipt){const r=value.receipt;view.d.append(node('p','Comprobante '+String(r.point).padStart(5,'0')+'-'+String(r.number).padStart(8,'0')),node('p','CAE: '+r.cae),node('p','Vencimiento: '+r.expiry.slice(6,8)+'/'+r.expiry.slice(4,6)+'/'+r.expiry.slice(0,4)));}
@@ -576,20 +611,20 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       const preferenceKey='vicora.fiscal.print.'+business;let preferred='ASK';try{const saved=root.localStorage.getItem(preferenceKey);if(['A4','80mm'].includes(saved))preferred=saved;}catch(_){}preference.value=preferred;
       preference.onchange=()=>{try{root.localStorage.setItem(preferenceKey,preference.value);}catch(_){}};preferenceLabel.append(preference);view.d.append(preferenceLabel);
       for(const format of (preferred==='80mm'?['80mm','A4']:['A4','80mm']))for(const print of [true,false]){
-        const download=node('button',(print?'Imprimir ':'Descargar PDF ')+(credit?'Nota C ':'')+format);download.type='button';
+        const download=node('button',(print?'Imprimir ':'Descargar PDF ')+(credit?'Nota de Crédito '+creditLetter+' ':'')+format);download.type='button';
         download.onclick=async()=>{if(download.disabled)return;download.disabled=true;const popup=print?root.open('','_blank'):null;
           try{if(popup)popup.document.body.textContent='Verificando documento fiscal…';await guardView();const blob=await (credit?api.creditDocument(body,format,viewToken):api.document(body,format,viewToken));await guardView();deliverPdf(blob,{print,format,popup,name:'vicora-'+(credit?'nota-credito-c':'factura-arca')+'-'+format+'.pdf'});}
           catch(_){if(popup)popup.close();view.d.append(node('p','No se pudo verificar el documento. Podés consultarlo nuevamente sin emitir.'));}finally{download.disabled=false;}};view.d.append(download);
       }
     }else view.d.append(node('p','No hay CAE verificado: no se habilitan PDF, QR ni impresión fiscal.'));
-    if(['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(value.status)){
-      const reconcile=node('button','Consultar y conciliar (sin reenviar)');reconcile.type='button';reconcile.onclick=async()=>{reconcile.disabled=true;try{const result=await (credit?api.creditReconcile(body,viewToken):api.reconcile(body,viewToken));view.d.close();await showStatus(body,result,credit,viewToken);}catch(_){view.d.append(node('p','Conciliación no disponible. La solicitud permanece bloqueada.'));}finally{reconcile.disabled=false;}};view.d.append(node('p','La autorización todavía está siendo verificada. Tu venta ya está registrada. Podés consultar el comprobante más tarde sin volver a emitirlo.'),reconcile);
+    if(['CONFIRMACION_PENDIENTE','RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(value.status)){
+      const reconcile=node('button','Consultar y conciliar (sin reenviar)');reconcile.type='button';reconcile.onclick=async()=>{if(reconcile.disabled)return;reconcile.disabled=true;try{const result=await processing('Verificando comprobante con ARCA',()=>api.confirmPending(body,viewToken,credit));await guardView();view.d.close();await showStatus(body,result,credit,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes el comprobante.'));}finally{reconcile.disabled=false;}};view.d.append(node('p','La autorización todavía está siendo verificada. Tu venta ya está registrada. Podés consultar el comprobante más tarde sin volver a emitirlo.'),reconcile);
     }
     if(credit&&['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)){
-      const send=node('button','Solicitar autorización de esta Nota de Crédito '+creditLetter);send.type='button';send.onclick=async()=>{if(send.disabled)return;send.disabled=true;try{if(!await fiscalConfirm('Autorizar Nota de Crédito '+creditLetter+' total','La nota fiscal no devuelve productos al stock, no registra reintegros y no modifica caja, cobros ni la venta. ¿Confirmás la autorización del total del original?'))return;const result=await processing('Generando Nota de Crédito '+creditLetter,()=>api.creditAuthorizeAndConfirm(body,viewToken));view.d.close();await showStatus(body,result,true,viewToken);}catch(_){view.d.append(node('p','No se pudo confirmar la nota de crédito. Consultá su estado; no reenvíes ni prepares otra.'));}finally{send.disabled=false;}};view.d.append(send);
+      const send=node('button','Solicitar autorización de esta Nota de Crédito '+creditLetter);send.type='button';send.onclick=async()=>{if(send.disabled)return;send.disabled=true;try{if(!await fiscalConfirm('Autorizar Nota de Crédito '+creditLetter+' total','La nota fiscal no devuelve productos al stock, no registra reintegros y no modifica caja, cobros ni la venta. ¿Confirmás la autorización del total del original?'))return;const result=await processing('Generando Nota de Crédito '+creditLetter,()=>api.creditAuthorizeAndConfirm(body,viewToken));view.d.close();await showStatus(body,result,true,viewToken);}catch(_){send.hidden=true;const check=node('button','Consultar estado de esta nota (sin emitir)');check.type='button';check.onclick=async()=>{if(check.disabled)return;check.disabled=true;try{const result=await processing('Verificando Nota de Crédito '+creditLetter,()=>api.confirmPending(body,viewToken,true));await guardView();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes.'));}finally{check.disabled=false;}};view.d.append(node('p','No se confirmó el resultado. Consultá la misma nota sin emitir nuevamente.'),check);}finally{if(!send.hidden)send.disabled=false;}};view.d.append(send);
     }
     if(!credit&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&[1,6,11].includes(value.receipt?.kind)){
-      const cap=await refresh(viewToken);if(cap.credit_c_enabled===true&&(cap.credit_document_types||[13]).includes(({1:3,6:8,11:13})[value.receipt.kind])){const note=node('button','Ver / preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');note.type='button';note.onclick=async()=>{note.disabled=true;try{const state=await api.creditStatus(body,viewToken);if(state.status!=='NO_DISPONIBLE'){view.d.close();return showStatus(body,state,true,viewToken);}const form=dialog('Preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');view.d.close();form.d.append(node('p','Original: '+String(value.receipt.point).padStart(5,'0')+'-'+String(value.receipt.number).padStart(8,'0')+' · '+value.receipt.date),node('p','Sólo por una anulación fiscal legítima. El servidor toma el total y los datos del original verificado. Esto no registra una devolución comercial ni un reintegro.'));
+      const cap=await refresh(viewToken);if(cap.credit_c_enabled===true&&(cap.credit_document_types||[13]).includes(({1:3,6:8,11:13})[value.receipt.kind])){const note=node('button','Ver / preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');note.type='button';note.onclick=async()=>{note.disabled=true;try{const state=await api.creditStatus(body,viewToken);if(state.status!=='NO_DISPONIBLE'){const result=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(state.status)?await processing('Verificando Nota de Crédito',()=>api.confirmPending(body,viewToken,true)):state;view.d.close();return showStatus(body,result,true,viewToken);}const form=dialog('Preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');view.d.close();form.d.append(node('p','Original: '+String(value.receipt.point).padStart(5,'0')+'-'+String(value.receipt.number).padStart(8,'0')+' · '+value.receipt.date),node('p','Sólo por una anulación fiscal legítima. El servidor toma el total y los datos del original verificado. Esto no registra una devolución comercial ni un reintegro.'));
       const reason=node('textarea');reason.maxLength=512;reason.placeholder='Motivo legítimo';reason.setAttribute('aria-label','Motivo legítimo de la Nota C');const prepare=node('button','Preparar nota de crédito (sin emitir)');prepare.type='button';prepare.onclick=async()=>{if(reason.value.trim().length<5)return;prepare.disabled=true;try{const result=await api.creditPrepare({...body,reason:reason.value.trim()},viewToken);form.d.close();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){form.d.append(node('p','Preparación bloqueada. No se emitió ni se reservó numeración.'));}finally{prepare.disabled=false;}};form.d.append(reason,prepare,form.close);form.d.showModal();}catch(_){view.d.append(node('p','No se pudo consultar la Nota C. La factura original permanece conservada.'));}finally{note.disabled=false;}};view.d.append(note);}
     }
     view.d.append(view.close);view.d.showModal();return value;

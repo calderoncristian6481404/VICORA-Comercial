@@ -6,7 +6,7 @@ const pending={status:'PENDIENTE_CONCILIACION',environment:'PRODUCCION',authoriz
 const verified={status:'AUTORIZADO_PROD_VERIFICADO',environment:'PRODUCCION',authorization_verified:true,document_available:true,receipt:{point:4,kind:11,number:1,cae:'11111111111111',expiry:'20261203',date:'2026-11-26'}};
 test('timeout never repeats POST; status and independent reconciliation only',async()=>{
  const {api,calls}=fixture(path=>{if(path==='capabilities')return {completion_enabled:true,completion_mode:'PRODUCCION'};if(path==='request')throw new TypeError('SYNTHETIC_TIMEOUT');if(path==='status')return pending;if(path==='reconcile')return verified;throw Error('UNEXPECTED');});
- const result=await api.authorizeAndConfirm({saleRef:'SYNTHETIC-SALE'});assert.equal(result.status,verified.status);assert.equal(calls.filter(x=>x[0]==='request').length,1);assert.deepEqual(calls.map(x=>x[0]),['capabilities','request','status','status','capabilities','reconcile']);
+ const result=await api.authorizeAndConfirm({saleRef:'SYNTHETIC-SALE'});assert.equal(result.status,verified.status);assert.equal(calls.filter(x=>x[0]==='request').length,1);assert.deepEqual(calls.map(x=>x[0]),['capabilities','request','status','capabilities','reconcile']);
 });
 test('continued uncertainty performs at most five reads and never another issuance',async()=>{
  const {api,calls}=fixture(path=>path==='capabilities'?{completion_enabled:true,completion_mode:'PRODUCCION'}:pending);const result=await api.authorizeAndConfirm({saleRef:'SYNTHETIC-SALE'});assert.equal(result.status,pending.status);assert.equal(calls.filter(x=>x[0]==='request').length,1);assert.equal(calls.filter(x=>x[0]==='reconcile').length,5);
