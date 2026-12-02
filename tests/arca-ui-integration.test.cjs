@@ -2,12 +2,12 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const operation='00000000-0000-4000-8000-000000000001';
 function result(status,extra={}){return {status,operation,can_send:false,runtime_enabled:false,authorization_verified:false,document_available:false,...extra};}
-async function ui(state,{ready=true,failStatus=false,documentType=11,switchSession=false}={}){
- const calls=[],dialogs=[],session={token:'SYNTHETIC_ONLY'};
- function element(tag){return {tag,dataset:{},style:{},children:[],append(...c){this.children.push(...c);},addEventListener(){},remove(){},showModal(){dialogs.push(this);},close(){},setAttribute(){}};}
+async function ui(state,{ready=true,failStatus=false,documentType=11,switchSession=false,optionalCapabilities=null}={}){
+ const calls=[],dialogs=[],session={token:'SYNTHETIC_ONLY'};let firstCapability=true;
+ function element(tag){return {tag,dataset:{},style:{},children:[],append(...c){this.children.push(...c);},addEventListener(){},remove(){},showModal(){this.open=true;dialogs.push(this);},close(){this.open=false;},insertBefore(c,b){this.children.splice(this.children.indexOf(b),0,c);},setAttribute(){}};}
  const browser={VICORA_ARCA_CONFIG:{enabled:true,apiOrigin:'https://fiscal.invalid'},fetch:async(url,o)=>{
   const path=url.split('/').at(-1);calls.push([path,o]);let value;
-  if(path==='capabilities')value={preparation_enabled:ready,configuration_enabled:false,document_types:[1,6,11],completion_enabled:true,completion_mode:'LAB_TLS',can_send:false,runtime_enabled:false};
+  if(path==='capabilities'){value={preparation_enabled:ready,configuration_enabled:false,document_types:[1,6,11],completion_enabled:true,completion_mode:'LAB_TLS',can_send:false,runtime_enabled:false};if(!firstCapability&&optionalCapabilities)Object.assign(value,await optionalCapabilities());firstCapability=false;}
   else if(path==='status'){if(failStatus)throw new TypeError('SYNTHETIC_NETWORK_FAILURE');value=state;if(switchSession)session.token='SYNTHETIC_OTHER_USER';}
   else if(path==='prepare')value=result('PREPARADO_NO_EMITIDO',{document_type:documentType});
   else if(path==='request')value=result('DEMO_CONCILIADO_NO_FISCAL',{environment:'LAB_TLS'});
@@ -90,4 +90,21 @@ test('unverified production consultation cannot print or pretend it received CAE
  assert.ok(s.dialogs[0].children.every(c=>c.textContent!=='Descargar PDF A4'));
  assert.ok(s.dialogs[0].children.some(c=>c.textContent==='Consultar y conciliar (sin reenviar)'));
  assert.ok(!s.calls.some(x=>['request','prepare'].includes(x[0])));
+});
+
+test('verified invoice shows print controls while optional credit capability is pending; failed lookup keeps controls',async()=>{
+ for(const outcome of ['allowed','failed','closed']){
+  let started,finish;const startedPromise=new Promise(resolve=>{started=resolve;});const gate=new Promise(resolve=>{finish=resolve;});
+  const state=result('AUTORIZADO_PROD_VERIFICADO',{environment:'PRODUCCION',authorization_verified:true,document_available:true,receipt:{point:4,number:1,kind:11,cae:'12345678901234',expiry:'20261212',date:'2026-12-02'}});
+  const s=await ui(state,{optionalCapabilities:async()=>{started();await gate;if(outcome==='failed')throw new TypeError('SYNTHETIC_NETWORK_FAILURE');return {credit_c_enabled:true,credit_document_types:[13]};}});
+  const work=s.browser.vicoraArcaConsultarEstado({saleRef:'SALE'});
+  await startedPromise;
+  assert.equal(s.dialogs.length,1);
+  const dialog=s.dialogs[0];assert.ok(dialog.open);assert.ok(dialog.children.some(c=>c.textContent==='Descargar PDF A4'));
+  assert.ok(!dialog.children.some(c=>c.textContent==='Ver / preparar Nota de Crédito C total'));
+  if(outcome==='closed')dialog.close();
+  finish();await work;
+  assert.equal(dialog.children.some(c=>c.textContent==='Ver / preparar Nota de Crédito C total'),outcome==='allowed');
+  assert.deepEqual(s.calls.map(c=>c[0]),['status','capabilities']);
+ }
 });
