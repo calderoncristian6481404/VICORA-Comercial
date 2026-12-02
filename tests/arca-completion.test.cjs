@@ -65,3 +65,6 @@ test('production mode only sends an existing saleRef; never allows direct reserv
  assert.equal(calls.filter(v=>/\/(emit|reserve)$/.test(v[0])).length,0);
  assert.equal(calls.filter(v=>/\/request$/.test(v[0])).length,1);
 });
+
+// Run the new non-emitting recovery regressions in the existing CI suite.
+require('./arca-confirmation-recovery.test.cjs');
