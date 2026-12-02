@@ -2,7 +2,7 @@
 (function(root){
 'use strict';
 let installation=0;
-function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessContext=null,recoveryDelayMs=3000,recoveryAttempts=5,sleep=ms=>new Promise(r=>setTimeout(r,ms)),onDiagnostic=()=>{}}){
+function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessContext=null,recoveryDelayMs=3000,recoveryAttempts=1,sleep=ms=>new Promise(r=>setTimeout(r,ms)),onDiagnostic=()=>{}}){
   const u=new URL(apiOrigin);
   if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new Error('Configuración fiscal no disponible.');
   const origin=u.origin,inflight=new Map(),workflows=new Map(),verifiedViews=new WeakMap();
@@ -15,7 +15,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
   const finalState=value=>['AUTORIZADO_PROD_VERIFICADO','AUTORIZADO_HOMO_VERIFICADO','RECHAZADO','CONFLICTO_BLOQUEADO'].includes(value?.status);
   async function recover(body,expectedToken,credit,value){
     let known=pendingStates.includes(value.status),consultNow=known;
-    for(let n=0;n<Math.min(5,Math.max(0,recoveryAttempts))&&recovering(value);n++){
+    for(let n=0;n<Math.min(1,Math.max(0,recoveryAttempts))&&recovering(value);n++){
       await sleep(n===0&&consultNow?0:Math.max(0,recoveryDelayMs));
       await boundSession(expectedToken);
       try{
@@ -626,7 +626,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       }
     }else view.d.append(node('p','No hay CAE verificado: no se habilitan PDF, QR ni impresión fiscal.'));
     if(['CONFIRMACION_PENDIENTE','RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(value.status)){
-      const reconcile=node('button','Consultar y conciliar (sin reenviar)');reconcile.type='button';reconcile.onclick=async()=>{if(reconcile.disabled)return;reconcile.disabled=true;try{const result=await processing('Verificando comprobante con ARCA',()=>api.confirmPending(body,viewToken,credit));await guardView();view.d.close();await showStatus(body,result,credit,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes el comprobante.'));}finally{reconcile.disabled=false;}};view.d.append(node('p','La autorización todavía está siendo verificada. Tu venta ya está registrada. Podés consultar el comprobante más tarde sin volver a emitirlo.'),reconcile);
+      const reconcile=node('button','Consultar y conciliar (sin reenviar)');reconcile.type='button';reconcile.onclick=async()=>{if(reconcile.disabled)return;reconcile.disabled=true;try{const result=await processing('Verificando comprobante con ARCA',()=>api.confirmPending(body,viewToken,credit));await guardView();view.d.close();await showStatus(body,result,credit,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes el comprobante.'));}finally{reconcile.disabled=false;}};view.d.append(node('p','La venta ya está registrada. Si la consulta no confirma el comprobante, cerrá esta ventana y contactá a soporte VICORA. No vuelvas a emitirlo.'),reconcile);
     }
     if(credit&&['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)){
       const send=node('button','Solicitar autorización de esta Nota de Crédito '+creditLetter);send.type='button';send.onclick=async()=>{if(send.disabled)return;send.disabled=true;try{if(!await fiscalConfirm('Autorizar Nota de Crédito '+creditLetter+' total','La nota fiscal no devuelve productos al stock, no registra reintegros y no modifica caja, cobros ni la venta. ¿Confirmás la autorización del total del original?'))return;const result=await processing('Generando Nota de Crédito '+creditLetter,()=>api.creditAuthorizeAndConfirm(body,viewToken));view.d.close();await showStatus(body,result,true,viewToken);}catch(_){send.hidden=true;const check=node('button','Consultar estado de esta nota (sin emitir)');check.type='button';check.onclick=async()=>{if(check.disabled)return;check.disabled=true;try{const result=await processing('Verificando Nota de Crédito '+creditLetter,()=>api.confirmPending(body,viewToken,true));await guardView();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes.'));}finally{check.disabled=false;}};view.d.append(node('p','No se confirmó el resultado. Consultá la misma nota sin emitir nuevamente.'),check);}finally{if(!send.hidden)send.disabled=false;}};view.d.append(send);
