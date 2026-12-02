@@ -16,7 +16,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
   async function recover(body,expectedToken,credit,value){
     let known=pendingStates.includes(value.status),consultNow=known;
     for(let n=0;n<Math.min(5,Math.max(0,recoveryAttempts))&&recovering(value);n++){
-      if(n>0||!consultNow)await sleep(Math.max(0,recoveryDelayMs));
+      await sleep(n===0&&consultNow?0:Math.max(0,recoveryDelayMs));
       await boundSession(expectedToken);
       try{
         // An authentic pending response already identifies a committed attempt:
