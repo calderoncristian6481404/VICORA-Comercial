@@ -68,3 +68,21 @@ test('production mode only sends an existing saleRef; never allows direct reserv
 
 // Run the new non-emitting recovery regressions in the existing CI suite.
 require('./arca-confirmation-recovery.test.cjs');
+
+// Synthetic responses exercise the UI path only; the server is authoritative.
+test('already verified production view skips only the repeated status call; server denial remains binding',async()=>{
+ const calls=[];let denied=false;
+ const verified={...uncertain,status:'AUTORIZADO_PROD_VERIFICADO',environment:'PRODUCCION',authorization_verified:true,document_available:true};
+ const c=api(async(url)=>{const path=url.split('/').at(-1);calls.push(path);if(path==='status')return ok(verified);if(path==='document')return denied?{ok:false}:{ok:true,headers:{get:()=> 'application/pdf'},blob:async()=>new Blob(['%PDF-SYNTHETIC'])};throw Error('UNEXPECTED');});
+ const view=await c.status(body);await c.document(body,'A4','SYNTHETIC_SESSION',view);assert.deepEqual(calls,['status','document']);
+ denied=true;await assert.rejects(c.document(body,'80mm','SYNTHETIC_SESSION',view));assert.deepEqual(calls,['status','document','document']);
+});
+test('untrusted copied view, changed sale, or changed session cannot skip fresh status',async()=>{
+ const calls=[];let token='SYNTHETIC_SESSION';let verified={...uncertain,status:'AUTORIZADO_PROD_VERIFICADO',environment:'PRODUCCION',authorization_verified:true,document_available:true};
+ const c=client({db:{auth:{getSession:async()=>({data:{session:{access_token:token}}})}},apiOrigin:'https://fiscal.invalid',fetchImpl:async(url)=>{const path=url.split('/').at(-1);calls.push(path);if(path==='status')return ok({...verified});if(path==='document')return {ok:true,headers:{get:()=> 'application/pdf'},blob:async()=>new Blob(['%PDF-SYNTHETIC'])};throw Error('UNEXPECTED');}});
+ const view=await c.status(body);calls.length=0;verified=uncertain;
+ await assert.rejects(c.document(body,'A4',token,{...view}));assert.deepEqual(calls,['status']);calls.length=0;
+ await assert.rejects(c.document({saleRef:'OTHER'},'A4',token,view));assert.deepEqual(calls,['status']);calls.length=0;
+ token='CHANGED_SESSION';await assert.rejects(c.document(body,'A4','SYNTHETIC_SESSION',view));assert.deepEqual(calls,[]);
+ await assert.rejects(c.document(body,'A4',token,view));assert.deepEqual(calls,['status']);
+});
