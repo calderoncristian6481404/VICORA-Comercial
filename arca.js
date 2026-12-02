@@ -5,7 +5,7 @@ let installation=0;
 function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessContext=null,recoveryDelayMs=3000,recoveryAttempts=5,sleep=ms=>new Promise(r=>setTimeout(r,ms)),onDiagnostic=()=>{}}){
   const u=new URL(apiOrigin);
   if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new Error('Configuración fiscal no disponible.');
-  const origin=u.origin,inflight=new Map(),workflows=new Map();
+  const origin=u.origin,inflight=new Map(),workflows=new Map(),verifiedViews=new WeakMap();
   const budget=path=>['capabilities','settings','config'].includes(path)?Math.min(timeoutMs,15000):timeoutMs;
   const pendingStates=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'];
   function diagnostic(stage,start,category){try{onDiagnostic({stage,duration_ms:Math.max(0,Date.now()-start),category});}catch(_){} }
@@ -112,8 +112,10 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
     },
     async status(body,expectedToken){
       if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Referencia de venta inválida.');
-      const value=await request('status','POST',{saleRef:body.saleRef},(await boundSession(expectedToken)).access_token);
-      return checkedStatus(value);
+      const token=(await boundSession(expectedToken)).access_token;
+      const value=checkedStatus(await request('status','POST',{saleRef:body.saleRef},token));
+      if(value.status==='AUTORIZADO_PROD_VERIFICADO')verifiedViews.set(value,{token,saleRef:body.saleRef,operation:value.operation});
+      return value;
     },
     async requestAuthorization(body,expectedToken){
       if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Referencia de venta inválida.');
@@ -128,15 +130,21 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       const capability=await this.capabilities(expectedToken);if(capability.completion_enabled!==true&&capability.reconciliation_enabled!==true)throw new Error('Conciliación fiscal deshabilitada.');
       return checkedStatus(await request('reconcile','POST',body,(await boundSession(expectedToken)).access_token));
     },
-    async document(body,format,expectedToken){
+    async document(body,format,expectedToken,viewedStatus=null){
       if(!['A4','80mm'].includes(format))throw new Error('Formato no disponible.');
-      const value=await this.status(body,expectedToken);
+      if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Referencia de venta inválida.');
+      const sessionToken=(await boundSession(expectedToken)).access_token;
+      // A verified view from THIS client/session/sale can avoid a separate
+      // status HTTP request. It is only a UI hint: /document independently
+      // authenticates the session, sale, CAE and current contradiction state.
+      const seen=viewedStatus&&verifiedViews.get(viewedStatus);
+      const value=seen&&seen.token===sessionToken&&seen.saleRef===body.saleRef&&seen.operation===viewedStatus.operation&&viewedStatus.status==='AUTORIZADO_PROD_VERIFICADO'?checkedStatus(viewedStatus):await this.status(body,sessionToken);
       if(!['AUTORIZADO_HOMO_VERIFICADO','AUTORIZADO_PROD_VERIFICADO'].includes(value.status)||value.authorization_verified!==true||value.document_available!==true)throw new Error('No hay CAE verificado para descargar.');
-      const token=(await boundSession(expectedToken)).access_token,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+      const token=(await boundSession(sessionToken)).access_token,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
       try{
         const response=await fetchImpl(origin+'/v1/fiscal/document',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Authorization:'Bearer '+token,...(businessContext?{'X-Vicora-Context':businessContext}:{}),'Content-Type':'application/json'},body:JSON.stringify({saleRef:body.saleRef,format})});
         if(!response.ok||response.headers.get('content-type')?.split(';')[0]!=='application/pdf')throw new Error('Documento fiscal no disponible.');
-        const blob=await response.blob();if(blob.size>8*1024*1024||await blob.slice(0,5).text()!=='%PDF-')throw new Error('Documento fiscal no verificable.');return blob;
+        const blob=await response.blob();if(blob.size>8*1024*1024||await blob.slice(0,5).text()!=='%PDF-')throw new Error('Documento fiscal no verificable.');await boundSession(token);return blob;
       }catch(_){throw new Error('Documento fiscal no disponible. La venta no cambia.');}finally{clearTimeout(timer);}
     },
     async creditPrepare(body,expectedToken){
@@ -613,7 +621,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       for(const format of (preferred==='80mm'?['80mm','A4']:['A4','80mm']))for(const print of [true,false]){
         const download=node('button',(print?'Imprimir ':'Descargar PDF ')+(credit?'Nota de Crédito '+creditLetter+' ':'')+format);download.type='button';
         download.onclick=async()=>{if(download.disabled)return;download.disabled=true;const popup=print?root.open('','_blank'):null;
-          try{if(popup)popup.document.body.textContent='Verificando documento fiscal…';await guardView();const blob=await (credit?api.creditDocument(body,format,viewToken):api.document(body,format,viewToken));await guardView();deliverPdf(blob,{print,format,popup,name:'vicora-'+(credit?'nota-credito-c':'factura-arca')+'-'+format+'.pdf'});}
+          try{if(popup)popup.document.body.textContent='Verificando documento fiscal…';await guardView();const blob=await (credit?api.creditDocument(body,format,viewToken):api.document(body,format,viewToken,value));await guardView();deliverPdf(blob,{print,format,popup,name:'vicora-'+(credit?'nota-credito-c':'factura-arca')+'-'+format+'.pdf'});}
           catch(_){if(popup)popup.close();view.d.append(node('p','No se pudo verificar el documento. Podés consultarlo nuevamente sin emitir.'));}finally{download.disabled=false;}};view.d.append(download);
       }
     }else view.d.append(node('p','No hay CAE verificado: no se habilitan PDF, QR ni impresión fiscal.'));
