@@ -668,7 +668,6 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       }
       await sameSession();
       if(['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)&&capability.completion_enabled===true)value=await processing('Generando factura electrónica',()=>api.authorizeAndConfirm(body,token));
-      else if(['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(value.status))value=await processing('Verificando factura electrónica',()=>api.confirmPending(body,token,false));
       await sameSession();return showStatus(body,value,false,token);
     })().finally(()=>choosing.delete(choiceKey));
     choosing.set(choiceKey,pending);return pending;
