@@ -11,10 +11,10 @@ function stats(values){values.sort((a,b)=>a-b);return {p50_ms:+values[Math.floor
   for(const credit of [false,true])for(const format of ['A4','80mm']){
    let calls=0;const state={status:'AUTORIZADO_PROD_VERIFICADO',operation:op,environment:'PRODUCCION',authorization_verified:true,document_available:true,can_send:false,runtime_enabled:false,receipt:{point:4,kind:credit?13:11,number:1,cae:'12345678901234',expiry:'20261231',date:'2026-12-04'}};
    const c=client({db:{auth:{getSession:async()=>({data:{session:{access_token:token}}})}},apiOrigin:'https://fiscal.invalid',fetchImpl:async u=>{calls++;await new Promise(r=>setTimeout(r,2));return u.endsWith('/status')?{ok:true,json:async()=>({...state})}:{ok:true,headers:{get:()=> 'application/pdf'},blob:async()=>new Blob(['%PDF-SYNTHETIC-ONLY'])};}});
-   const method=credit?'creditDocument':'document';let start=performance.now();await c[method](body,format,token);const cold=performance.now()-start,coldCalls=calls;
+   const method=credit?'creditDocument':'document';let start=performance.now();await c[method](body,format,token);const cold=performance.now()-start,coldTimes=[cold];for(let n=1;n<20;n++){start=performance.now();await c[method](body,format,token);coldTimes.push(performance.now()-start);}const coldCalls=calls/20;
    const view=await c[credit?'creditStatus':'status'](body,token);calls=0;const times=[];
    for(let n=0;n<20;n++){start=performance.now();await c[method](body,format,token,view);times.push(performance.now()-start);}
-   results.measurements[label][(credit?'credit_':'invoice_')+format]={cold_ms:+cold.toFixed(3),cold_HTTP:coldCalls,warm:stats(times),warm_HTTP_per_download:calls/20};
+   results.measurements[label][(credit?'credit_':'invoice_')+format]={cold_ms:+cold.toFixed(3),cold_without_view:stats(coldTimes),cold_HTTP:coldCalls,warm:stats(times),warm_HTTP_per_download:calls/20};
   }
  }
  console.log(JSON.stringify(results,null,2));
