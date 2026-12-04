@@ -4,7 +4,7 @@ const operation='00000000-0000-4000-8000-000000000001';
 function result(status,extra={}){return {status,operation,can_send:false,runtime_enabled:false,authorization_verified:false,document_available:false,...extra};}
 async function ui(state,{ready=true,failStatus=false,documentType=11,switchSession=false}={}){
  const calls=[],dialogs=[],session={token:'SYNTHETIC_ONLY'};
- function element(tag){return {tag,dataset:{},style:{},children:[],append(...c){this.children.push(...c);},addEventListener(){},remove(){},showModal(){dialogs.push(this);},close(){},setAttribute(){}};}
+ function element(tag){return {tag,dataset:{},style:{},children:[],append(...c){this.children.push(...c);},addEventListener(){},remove(){},showModal(){this.open=true;dialogs.push(this);},close(){this.open=false;},setAttribute(){}};}
  const browser={VICORA_ARCA_CONFIG:{enabled:true,apiOrigin:'https://fiscal.invalid'},fetch:async(url,o)=>{
   const path=url.split('/').at(-1);calls.push([path,o]);let value;
   if(path==='capabilities')value={preparation_enabled:ready,configuration_enabled:false,document_types:[1,6,11],completion_enabled:true,completion_mode:'LAB_TLS',can_send:false,runtime_enabled:false};
@@ -29,7 +29,7 @@ test('uncertain, rejected, contradictory and DEMO history never prepare or send 
 test('authorized history remains consultable when preparation is disabled, without another request',async()=>{
  const s=await ui(result('AUTORIZADO_HOMO_VERIFICADO',{environment:'HOMOLOGACION',authorization_verified:true,document_available:true}),{ready:false});
  await s.browser.vicoraArcaIniciarEmision({saleRef:'SALE'});assert.deepEqual(s.calls.map(c=>c[0]),['capabilities','status']);
- assert.ok(s.dialogs[0].children.some(c=>c.textContent==='Descargar PDF A4'));
+ assert.ok(s.dialogs.find(d=>d.open).children.some(c=>c.textContent==='Descargar PDF A4'));
 });
 test('new invoice is status, preparation, then separate request; only saleRef leaves UI',async()=>{
  const s=await ui(result('NO_DISPONIBLE'));await s.browser.vicoraArcaIniciarEmision({saleRef:'SALE'});
@@ -66,7 +66,7 @@ test('A/B/C come from server fiscal preparation, never a seller-provided type',a
 test('session change during status cannot continue preparation or show another account result',async()=>{
  const s=await ui(result('NO_DISPONIBLE'),{switchSession:true});
  await assert.rejects(s.browser.vicoraArcaIniciarEmision({saleRef:'SALE'}),/sesión cambió/);
- assert.ok(!s.calls.some(c=>['prepare','request'].includes(c[0])));assert.equal(s.dialogs.length,0);
+ assert.ok(!s.calls.some(c=>['prepare','request'].includes(c[0])));assert.equal(s.dialogs.filter(d=>d.open).length,0);
  const history=await ui(result('RESULTADO_INCIERTO'),{switchSession:true});
  await assert.rejects(history.browser.vicoraArcaConsultarEstado({saleRef:'SALE'}),/sesión cambió/);assert.equal(history.dialogs.length,0);
 });
@@ -81,13 +81,14 @@ test('production CAE from server may show print options without another fiscal w
  const s=await ui(result('AUTORIZADO_PROD_VERIFICADO',{environment:'PRODUCCION',authorization_verified:true,document_available:true}),{ready:false});
  await s.browser.vicoraArcaIniciarEmision({saleRef:'SALE'});
  assert.deepEqual(s.calls.map(x=>x[0]),['capabilities','status']);
- assert.ok(s.dialogs[0].children.some(c=>c.textContent==='Descargar PDF A4'));
+ assert.ok(s.dialogs.find(d=>d.open).children.some(c=>c.textContent==='Descargar PDF A4'));
  assert.ok(!s.calls.some(x=>['prepare','request','reconcile'].includes(x[0])));
 });
 test('unverified production consultation cannot print or pretend it received CAE',async()=>{
  const s=await ui(result('PENDIENTE_CONCILIACION',{environment:'PRODUCCION'}),{ready:false});
  await s.browser.vicoraArcaConsultarEstado({saleRef:'SALE'});
- assert.ok(s.dialogs[0].children.every(c=>c.textContent!=='Descargar PDF A4'));
- assert.ok(s.dialogs[0].children.some(c=>c.textContent==='Consultar y conciliar (sin reenviar)'));
+ assert.ok(s.dialogs.find(d=>d.open).children.every(c=>c.textContent!=='Descargar PDF A4'));
+ assert.ok(s.dialogs.find(d=>d.open).children.some(c=>c.textContent==='Consultar y conciliar (sin reenviar)'));
  assert.ok(!s.calls.some(x=>['request','prepare'].includes(x[0])));
 });
+

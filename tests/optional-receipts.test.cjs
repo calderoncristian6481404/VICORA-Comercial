@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {client}=require('../arca.js');
 function screen(enabled=false,paper='80'){
  const elements={},writes=[],events=[];
- const ctx={document:{addEventListener(){}},window:{VICORA_ARCA_UI_HABILITADA:enabled,vicoraArcaIniciarEmision:async b=>events.push(['fiscal',b]),open:()=>({document:{open(){},write:s=>writes.push(s),close(){}},addEventListener(){}})},
+ const ctx={document:{addEventListener(){}},window:{VICORA_ARCA_UI_HABILITADA:enabled,vicoraArcaIniciarEmision:async(b,options={})=>{if(options.beforeStart)await options.beforeStart();events.push(['fiscal',b]);},open:()=>({document:{open(){},write:s=>writes.push(s),close(){}},addEventListener(){}})},
   localStorage:{getItem:()=>JSON.stringify({papel:paper})},perfil:{id_negocio:'COMMERCE-A'},negocio:{nombre:'Comercio'},esc:s=>String(s??''),Intl,Date,Number,console,
   $:id=>elements[id]??=( {} ),notificarVicora:(...a)=>events.push(['message',...a]),clienteVerificarAcceso:async()=>{},db:{},vicoraBloquearEdicion:()=>false,vicoraExigirSuscripcionVigente:async()=>{}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../ventas.js'),'utf8'),ctx);
@@ -76,3 +76,4 @@ test('receipt colors override the global important theme and use a fresh asset v
   assert(rules.some(m=>m[1].split(',').includes('#venModal #'+id)&&m[2].includes('background:'+color+'!important')),id);
  }
 });
+
