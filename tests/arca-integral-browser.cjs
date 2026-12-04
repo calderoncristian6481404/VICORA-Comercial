@@ -1,0 +1,31 @@
+/* Isolated browser only. Synthetic responses are NOT fiscal authorization. */
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.VICORA_LAB_CHROMIUM?{executablePath:process.env.VICORA_LAB_CHROMIUM}:{})});const results=[];
+ try{
+  for(const width of [390,1280]){
+   const page=await browser.newPage({viewport:{width,height:844}});
+   await page.route('https://app.invalid/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html><body></body></html>'}));await page.goto('https://app.invalid/');
+   await page.evaluate(()=>{
+    window.VICORA_ARCA_CONFIG={enabled:true,apiOrigin:'https://fiscal.invalid'};
+    window.calls=[];window.delay=0;window.token='SYNTHETIC';
+    window.db={auth:{getUser:async()=>({data:{user:{id:'SYNTHETIC'}}}),getSession:async()=>{await new Promise(r=>setTimeout(r,window.delay));return {data:{session:{access_token:window.token}}}}},from:()=>({select(){return this},eq(){return this},limit:async()=>({data:[{id_negocio:'LAB',rol:'VENDEDOR',estado:'ACTIVO'}]})})};
+    window.fetch=async(url,opts)=>{const route=url.split('/').at(-1);window.calls.push(route);await new Promise(r=>setTimeout(r,50));let value;
+     if(route==='capabilities')value={completion_enabled:true,completion_mode:'PRODUCCION',coordinated_completion_enabled:true,preparation_enabled:true,configuration_enabled:false,document_types:[11],credit_c_enabled:false};
+     else if(route==='complete')value={state:{status:'AUTORIZADO_PROD_VERIFICADO',environment:'PRODUCCION',operation:'00000000-0000-4000-8000-000000000001',receipt:{point:4,kind:11,number:1,cae:'12345678901234',expiry:'20261231',date:'2026-12-04'},authorization_verified:true,document_available:true,can_send:false,runtime_enabled:false},document_status:'NOT_REQUESTED'};
+     else throw Error('UNEXPECTED_ROUTE');return {ok:true,json:async()=>({...value,can_send:false,runtime_enabled:false})};
+    };
+   });
+   await page.addScriptTag({content:fs.readFileSync(path.join(__dirname,'../arca.js'),'utf8')});await page.evaluate(()=>vicoraArcaInstalar({db:window.db,role:'VENDEDOR'}));
+   const measured=await page.evaluate(()=>{window.delay=120;const before=performance.now();window.flow=vicoraArcaIniciarEmision({saleRef:'SYNTHETIC'});window.same=vicoraArcaIniciarEmision({saleRef:'SYNTHETIC'});return {visible:!!document.querySelector('dialog[open] .vf-spinner'),elapsed_ms:performance.now()-before,same:window.flow===window.same};});
+   assert.equal(measured.visible,true);assert.equal(measured.same,true);assert.ok(measured.elapsed_ms<100);
+   await page.evaluate(()=>window.flow);assert.equal(await page.evaluate(()=>calls.filter(x=>x==='complete').length),1);
+   assert.ok(await page.getByRole('heading',{name:'Estado del comprobante'}).count());await page.getByRole('button',{name:'Cerrar',exact:true}).click();
+   await page.evaluate(()=>{window.delay=0;window.calls=[];window.printFlow=vicoraArcaIniciarEmision({saleRef:'PRINT_SYNTHETIC'},{print:true});});
+   await page.getByRole('heading',{name:'Generar e imprimir factura'}).waitFor();assert.equal(await page.evaluate(()=>calls.length),0);
+   await page.getByRole('button',{name:'Cerrar',exact:true}).click();await page.evaluate(()=>window.printFlow);assert.equal(await page.evaluate(()=>calls.length),0);
+   results.push({viewport:width,immediate_ms:measured.elapsed_ms,double_click_posts:1,format_cancel_posts:0});await page.close();
+  }
+  console.log(JSON.stringify({status:'PASS',scenarios:4,synthetic_only:true,results}));
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
