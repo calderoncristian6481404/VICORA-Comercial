@@ -185,6 +185,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       const work=(async()=>{
         const result=await request('complete','POST',{...body,...(format?{format}:{})},token),value=checkedStatus(result.state);
         await boundSession(token);let pdf=null;
+        if(value.status==='AUTORIZADO_PROD_VERIFICADO'&&(![1,6,11].includes(value.receipt?.kind)||typeof value.operation!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value.operation)||/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value.operation)))throw new Error('Comprobante no verificable.');
         if(result.document_status==='READY'){
           const d=result.document;
           if(value.status!=='AUTORIZADO_PROD_VERIFICADO'||!format||d?.format!==format||d.operation!==value.operation||d.content_type!=='application/pdf'||typeof d.base64!=='string'||d.base64.length>11184812||!/^[A-Za-z0-9+/]*={0,2}$/.test(d.base64))throw new Error('Documento no verificable.');
