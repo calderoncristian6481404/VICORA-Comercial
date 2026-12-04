@@ -22,3 +22,9 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.58.2
       - run: npx playwright install --with-deps chromium
       - run: node tests/arca-integral-browser.cjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 85e9a6e4e31d5b52a8158acfd50bacf3c97ac436
+          path: baseline
+          persist-credentials: false
+      - run: node tests/benchmark-fiscal-download.cjs "$PWD/baseline/arca.js"
