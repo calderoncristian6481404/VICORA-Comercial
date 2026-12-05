@@ -6,6 +6,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
   const u=new URL(apiOrigin);
   if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new Error('Configuración fiscal no disponible.');
   const origin=u.origin,inflight=new Map(),workflows=new Map(),verifiedViews=new WeakMap();
+  let negotiated=null; // protocol support only; NEVER a permission cache
   const budget=path=>['capabilities','settings','config'].includes(path)?Math.min(timeoutMs,15000):timeoutMs;
   const pendingStates=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'];
   function diagnostic(stage,start,category){try{onDiagnostic({stage,duration_ms:Math.max(0,Date.now()-start),category});}catch(_){} }
@@ -106,10 +107,13 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       inflight.set(key,promise);return promise;
     },
     async capabilities(expectedToken){
-      const value=await request('capabilities','GET',null,(await boundSession(expectedToken)).access_token);
+      const token=(await boundSession(expectedToken)).access_token;
+      const value=await request('capabilities','GET',null,token);
       if(typeof value.preparation_enabled!=='boolean'||typeof value.configuration_enabled!=='boolean'||!Array.isArray(value.document_types)||value.document_types.some(k=>![1,3,6,8,11,13].includes(k)))throw new Error('Habilitación fiscal no verificable.');
+      await boundSession(token);negotiated={token,complete:value.coordinated_completion_enabled===true};
       return value;
     },
+    supportsCoordinated(token){return negotiated?.token===token&&negotiated.complete===true;},
     async status(body,expectedToken){
       if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Referencia de venta inválida.');
       const token=(await boundSession(expectedToken)).access_token;
@@ -183,7 +187,13 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       const token=(await boundSession(expectedToken)).access_token,key='coordinated|'+token+'|'+body.saleRef;
       if(workflows.has(key))return workflows.get(key);
       const work=(async()=>{
-        const result=await request('complete','POST',{...body,...(format?{format}:{})},token),value=checkedStatus(result.state);
+        const result=await request('complete','POST',{...body,...(format?{format}:{})},token);let value=checkedStatus(result.state);
+        const operation=value.operation;
+        if(result.consultation_performed!==undefined&&typeof result.consultation_performed!=='boolean')throw new Error('Continuación no verificable.');
+        if(result.consultation_performed===false&&pendingStates.includes(value.status)){
+          value=checkedStatus(await request('reconcile','POST',body,token));await boundSession(token);
+          if(value.operation!==operation)throw new Error('La operación cambió.');
+        }
         await boundSession(token);let pdf=null;
         if(value.status==='AUTORIZADO_PROD_VERIFICADO'&&(![1,6,11].includes(value.receipt?.kind)||typeof value.operation!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value.operation)||/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value.operation)))throw new Error('Comprobante no verificable.');
         if(result.document_status==='READY'){
@@ -191,7 +201,12 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
           if(value.status!=='AUTORIZADO_PROD_VERIFICADO'||!format||d?.format!==format||d.operation!==value.operation||d.content_type!=='application/pdf'||typeof d.base64!=='string'||d.base64.length>11184812||!/^[A-Za-z0-9+/]*={0,2}$/.test(d.base64))throw new Error('Documento no verificable.');
           const bytes=Uint8Array.from(atob(d.base64),c=>c.charCodeAt(0));pdf=new Blob([bytes],{type:'application/pdf'});
           if(pdf.size>8*1024*1024||await pdf.slice(0,5).text()!=='%PDF-')throw new Error('Documento no verificable.');
-        }else if(!['NOT_REQUESTED','UNAVAILABLE'].includes(result.document_status))throw new Error('Documento no verificable.');
+        }else if(!['NOT_REQUESTED','UNAVAILABLE','DEFERRED'].includes(result.document_status))throw new Error('Documento no verificable.');
+        if(format&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&(result.document_status==='DEFERRED'||result.consultation_performed===false&&result.state.status!=='AUTORIZADO_PROD_VERIFICADO')){
+          verifiedViews.set(value,{token,saleRef:body.saleRef,operation:value.operation});
+          try{pdf=await api.document(body,format,token,value);}
+          catch(_){value=await api.status(body,token);if(value.operation!==operation)throw new Error('La operación cambió.');}
+        }
         if(value.status==='AUTORIZADO_PROD_VERIFICADO')verifiedViews.set(value,{token,saleRef:body.saleRef,operation:value.operation});
         await boundSession(token);return {value,pdf};
       })().finally(()=>workflows.delete(key));workflows.set(key,work);return work;
@@ -650,11 +665,12 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     if(credit&&['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)){
       const send=node('button','Solicitar autorización de esta Nota de Crédito '+creditLetter);send.type='button';send.onclick=async()=>{if(send.disabled)return;send.disabled=true;try{if(!await fiscalConfirm('Autorizar Nota de Crédito '+creditLetter+' total','La nota fiscal no devuelve productos al stock, no registra reintegros y no modifica caja, cobros ni la venta. ¿Confirmás la autorización del total del original?'))return;const result=await processing('Generando Nota de Crédito '+creditLetter,()=>api.creditAuthorizeAndConfirm(body,viewToken));view.d.close();await showStatus(body,result,true,viewToken);}catch(_){send.hidden=true;const check=node('button','Consultar estado de esta nota (sin emitir)');check.type='button';check.onclick=async()=>{if(check.disabled)return;check.disabled=true;try{const result=await processing('Verificando Nota de Crédito '+creditLetter,()=>api.confirmPending(body,viewToken,true));await guardView();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes.'));}finally{check.disabled=false;}};view.d.append(node('p','No se confirmó el resultado. Consultá la misma nota sin emitir nuevamente.'),check);}finally{if(!send.hidden)send.disabled=false;}};view.d.append(send);
     }
-    if(!credit&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&[1,6,11].includes(value.receipt?.kind)){
-      const cap=await refresh(viewToken);if(cap.credit_c_enabled===true&&(cap.credit_document_types||[13]).includes(({1:3,6:8,11:13})[value.receipt.kind])){const note=node('button','Ver / preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');note.type='button';note.onclick=async()=>{note.disabled=true;try{const state=await api.creditStatus(body,viewToken);if(state.status!=='NO_DISPONIBLE'){const result=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(state.status)?await processing('Verificando Nota de Crédito',()=>api.confirmPending(body,viewToken,true)):state;view.d.close();return showStatus(body,result,true,viewToken);}const form=dialog('Preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');view.d.close();form.d.append(node('p','Original: '+String(value.receipt.point).padStart(5,'0')+'-'+String(value.receipt.number).padStart(8,'0')+' · '+value.receipt.date),node('p','Sólo por una anulación fiscal legítima. El servidor toma el total y los datos del original verificado. Esto no registra una devolución comercial ni un reintegro.'));
+    const loadCredit=async()=>{if(!credit&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&[1,6,11].includes(value.receipt?.kind)){
+      const cap=await refresh(viewToken);await guardView();if(!view.d.open)return;if(cap.credit_c_enabled===true&&(cap.credit_document_types||[13]).includes(({1:3,6:8,11:13})[value.receipt.kind])){const note=node('button','Ver / preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');note.type='button';note.onclick=async()=>{note.disabled=true;try{const state=await api.creditStatus(body,viewToken);if(state.status!=='NO_DISPONIBLE'){const result=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(state.status)?await processing('Verificando Nota de Crédito',()=>api.confirmPending(body,viewToken,true)):state;view.d.close();return showStatus(body,result,true,viewToken);}const form=dialog('Preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');view.d.close();form.d.append(node('p','Original: '+String(value.receipt.point).padStart(5,'0')+'-'+String(value.receipt.number).padStart(8,'0')+' · '+value.receipt.date),node('p','Sólo por una anulación fiscal legítima. El servidor toma el total y los datos del original verificado. Esto no registra una devolución comercial ni un reintegro.'));
       const reason=node('textarea');reason.maxLength=512;reason.placeholder='Motivo legítimo';reason.setAttribute('aria-label','Motivo legítimo de la Nota C');const prepare=node('button','Preparar nota de crédito (sin emitir)');prepare.type='button';prepare.onclick=async()=>{if(reason.value.trim().length<5)return;prepare.disabled=true;try{const result=await api.creditPrepare({...body,reason:reason.value.trim()},viewToken);form.d.close();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){form.d.append(node('p','Preparación bloqueada. No se emitió ni se reservó numeración.'));}finally{prepare.disabled=false;}};form.d.append(reason,prepare,form.close);form.d.showModal();}catch(_){view.d.append(node('p','No se pudo consultar la Nota C. La factura original permanece conservada.'));}finally{note.disabled=false;}};view.d.append(note);}
     }
-    view.d.append(view.close);view.d.showModal();return value;
+    };
+    view.d.append(view.close);view.d.showModal();void loadCredit().catch(()=>{});return value;
   }
   const choosing=new Map();
   const launchEmission=async (body,options={})=>{
@@ -666,7 +682,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     if(choosing.has(choiceKey))return choosing.get(choiceKey);
     const pending=(async()=>{
       if(typeof options.beforeStart==='function')await options.beforeStart();
-      const capability=await refresh(token);await sameSession();
+      const capability=api.supportsCoordinated(token)?{coordinated_completion_enabled:true}:await refresh(token);await sameSession();
       if(capability.coordinated_completion_enabled===true){
         try{
           const result=await api.coordinated(body,token,options.format||null);await sameSession();

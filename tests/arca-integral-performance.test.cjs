@@ -36,3 +36,19 @@ test('copied credit status cannot bypass live status',async()=>{
  const calls=[];const credit={...verified,receipt:{...receipt,kind:13}};let revoked=false;
  const {c}=fixture(async u=>{calls.push(u);return ok(revoked?{status:'NO_DISPONIBLE'}:credit)});const view=await c.creditStatus(body);revoked=true;await assert.rejects(c.creditDocument(body,'A4',null,{...view}));assert.equal(calls.length,2);
 });
+test('protocol negotiation is bound to current token and never authorizes a request',async()=>{
+ const f=fixture(async()=>ok({preparation_enabled:true,configuration_enabled:false,completion_enabled:true,completion_mode:'PRODUCCION',coordinated_completion_enabled:true,document_types:[11]}));
+ await f.c.capabilities();assert.equal(f.c.supportsCoordinated('SYNTHETIC_TOKEN'),true);f.change();assert.equal(f.c.supportsCoordinated('NEW_SESSION'),false);
+});
+test('deferred independent consultation and PDF use only read continuation, no second issue',async()=>{
+ const calls=[];const f=fixture(async(u)=>{const p=u.split('/').at(-1);calls.push(p);
+ if(p==='complete')return ok({state:{...verified,status:'PENDIENTE_CONCILIACION',authorization_verified:false,document_available:false,receipt:undefined},consultation_performed:false,document_status:'NOT_REQUESTED'});
+ if(p==='reconcile')return ok(verified);
+ if(p==='document')return {ok:true,headers:{get:()=> 'application/pdf'},blob:async()=>new Blob(['%PDF-SYNTHETIC'])};
+ throw Error('UNEXPECTED');});
+ const r=await f.c.coordinated(body,null,'A4');assert.ok(r.pdf);assert.deepEqual(calls,['complete','reconcile','document']);
+});
+test('a changed operation during deferred consultation is rejected without another issue',async()=>{
+ const calls=[];const f=fixture(async(u)=>{const p=u.split('/').at(-1);calls.push(p);return p==='complete'?ok({state:{...verified,status:'PENDIENTE_CONCILIACION',authorization_verified:false,document_available:false,receipt:undefined},consultation_performed:false,document_status:'NOT_REQUESTED'}):ok({...verified,operation:'00000000-0000-4000-8000-000000000099'});});
+ await assert.rejects(f.c.coordinated(body,null,'A4'));assert.deepEqual(calls,['complete','reconcile']);
+});
