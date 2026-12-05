@@ -61,7 +61,7 @@ test('production frontend has no hard-coded pilot and retains the backend author
  const context={window:{}};vm.runInNewContext(cfg,context);
  const config=context.window.VICORA_ARCA_CONFIG;
  assert.equal(config.enabled,true);assert.equal(config.showSetup,true);assert.equal(new URL(config.apiOrigin).protocol,'https:');assert.equal(Object.hasOwn(config,'pilotBusiness'),false);
- assert.ok(page.includes('arca.js?v=20261204-rendimiento-integral-v3'));
+ assert.ok(page.includes('arca.js?v='+JSON.parse(fs.readFileSync(require.resolve('./fiscal-assets.json'),'utf8')).version));
  assert.ok(page.includes('arca.config.js?v=20261201-produccion-v1'));
  assert.doesNotMatch(code,/localStorage\.setItem\([^)]*(token|password|profile)/i);
  assert.ok(!code.includes('/v1/fiscal/emit'));
