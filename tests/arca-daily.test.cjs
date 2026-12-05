@@ -8,8 +8,8 @@ test('timeout never repeats POST; status and independent reconciliation only',as
  const {api,calls}=fixture(path=>{if(path==='capabilities')return {completion_enabled:true,completion_mode:'PRODUCCION'};if(path==='request')throw new TypeError('SYNTHETIC_TIMEOUT');if(path==='status')return pending;if(path==='reconcile')return verified;throw Error('UNEXPECTED');});
  const result=await api.authorizeAndConfirm({saleRef:'SYNTHETIC-SALE'});assert.equal(result.status,verified.status);assert.equal(calls.filter(x=>x[0]==='request').length,1);assert.deepEqual(calls.map(x=>x[0]),['capabilities','request','status','capabilities','reconcile']);
 });
-test('continued uncertainty performs at most five reads and never another issuance',async()=>{
- const {api,calls}=fixture(path=>path==='capabilities'?{completion_enabled:true,completion_mode:'PRODUCCION'}:pending);const result=await api.authorizeAndConfirm({saleRef:'SYNTHETIC-SALE'});assert.equal(result.status,pending.status);assert.equal(calls.filter(x=>x[0]==='request').length,1);assert.equal(calls.filter(x=>x[0]==='reconcile').length,5);
+test('continued uncertainty performs one reconciliation and never another issuance',async()=>{
+ const {api,calls}=fixture(path=>path==='capabilities'?{completion_enabled:true,completion_mode:'PRODUCCION'}:pending);const result=await api.authorizeAndConfirm({saleRef:'SYNTHETIC-SALE'});assert.equal(result.status,pending.status);assert.equal(calls.filter(x=>x[0]==='request').length,1);assert.equal(calls.filter(x=>x[0]==='reconcile').length,1);assert.deepEqual(calls.map(x=>x[0]),['capabilities','request','capabilities','reconcile']);
 });
 test('malformed or unverified receipt cannot become printable fiscal data',async()=>{
  for(const row of [{...verified,receipt:{...verified.receipt,number:true}},{...verified,receipt:{...verified.receipt,cae:'PRIVATE'}},{...verified,authorization_verified:false},{...pending,receipt:verified.receipt}]){

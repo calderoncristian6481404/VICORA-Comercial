@@ -23,7 +23,7 @@ test('authentic pending credit reconciles immediately without another status rea
  assert.equal((await api.creditAuthorizeAndConfirm(body,'session-1')).receipt.kind,13);
  assert.deepEqual(calls,['capabilities','credit/request','credit/reconcile']);
 });
-test('gateway timeout then blocked snapshot then pending credit never repeats issuance',async()=>{
+test('gateway timeout may use one status and reconciliation cycle without repeating issuance',async()=>{
  const {api,calls}=fixture({'credit/request':['gateway'],'credit/status':[blocked,pending],'credit/reconcile':[verified(13)]});
  assert.equal((await api.creditAuthorizeAndConfirm(body,'session-1')).authorization_verified,true);
  assert.deepEqual(calls,['capabilities','credit/request','credit/status','credit/status','credit/reconcile']);
@@ -41,10 +41,23 @@ test('later consultation can recover saved credit without sending any new reques
  assert.equal((await api.confirmPending(body,'session-1',true)).authorization_verified,true);
  assert.deepEqual(calls,['credit/status','credit/reconcile']);
 });
-test('failed consultation retains pending state and recovers via status',async()=>{
- const {api,calls}=fixture({'credit/request':[pending],'credit/reconcile':['gateway'],'credit/status':[verified(13)]});
- assert.equal((await api.creditAuthorizeAndConfirm(body,'session-1')).authorization_verified,true);
- assert.deepEqual(calls,['capabilities','credit/request','credit/reconcile','credit/status']);
+test('failed consultation returns pending without another automatic cycle',async()=>{
+ const {api,calls}=fixture({'credit/request':[pending],'credit/reconcile':['gateway']},5);
+ const result=await api.creditAuthorizeAndConfirm(body,'session-1');
+ assert.equal(result.status,'PENDIENTE_CONCILIACION');assert.equal(result.document_available,false);
+ assert.deepEqual(calls,['capabilities','credit/request','credit/reconcile']);
+});
+test('manual invoice reconciliation does not loop on a persistent unknown result',async()=>{
+ const unknown={...pending,status:'RESULTADO_INCIERTO'};
+ const {api,calls}=fixture({'status':[unknown],'reconcile':[unknown]},5);
+ assert.equal((await api.confirmPending(body,'session-1')).status,'RESULTADO_INCIERTO');
+ assert.deepEqual(calls,['status','capabilities','reconcile']);
+});
+test('automatic invoice reconciliation does not loop or reissue a persistent unknown result',async()=>{
+ const unknown={...pending,status:'RESULTADO_INCIERTO'};
+ const {api,calls}=fixture({'request':[unknown],'reconcile':[unknown]},5);
+ assert.equal((await api.authorizeAndConfirm(body,'session-1')).status,'RESULTADO_INCIERTO');
+ assert.deepEqual(calls,['capabilities','request','capabilities','reconcile']);
 });
 test('session change prevents further fiscal calls',async()=>{
  const {api,calls,switchSession}=fixture({});

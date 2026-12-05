@@ -1,0 +1,32 @@
+name: Fiscal immediate print and safety
+on:
+  pull_request:
+    paths: ['arca.js','ventas.js','index.html','tests/fiscal-assets.json','tests/check-fiscal-assets.cjs','tests/arca-integral*','.github/workflows/fiscal-integral-performance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: node --check arca.js && node --check ventas.js
+      - run: node tests/check-fiscal-assets.cjs
+      - run: node tests/arca-completion.test.cjs
+      - run: node tests/arca-integral-performance.test.cjs
+      - run: npm install --no-save --package-lock=false playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/arca-integral-browser.cjs
+      - run: node tests/arca-integral-latency-browser.cjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 85e9a6e4e31d5b52a8158acfd50bacf3c97ac436
+          path: baseline
+          persist-credentials: false
+      - run: node tests/benchmark-fiscal-download.cjs "$PWD/baseline/arca.js"
