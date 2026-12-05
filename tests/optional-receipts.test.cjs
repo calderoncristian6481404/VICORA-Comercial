@@ -70,8 +70,8 @@ test('timeout does not retry or invoke sale persistence; malformed and foreign-i
 
 test('receipt colors override the global important theme and use a fresh asset version',()=>{
  const source=fs.readFileSync(require.resolve('../ventas.js'),'utf8'), page=fs.readFileSync(require.resolve('../index.html'),'utf8');
- assert.match(page,/ventas\.js\?v=20261204-rendimiento-integral-v1/);
- assert.match(page,/arca\.js\?v=20261204-rendimiento-integral-v1/);
+ assert.match(page,/ventas\.js\?v=20261204-rendimiento-integral-v2/);
+ assert.match(page,/arca\.js\?v=20261204-rendimiento-integral-v2/);
  for(const [id,color] of [['venElegirComun','#0f766e'],['venElegirArca','#2563eb'],['venElegirMasTarde','#e9eef3'],['venImprimir','#0f766e'],['venAnular','#b91c1c']]){
   const rules=[...source.matchAll(/([^{}\n]+)\{([^{}]+)\}/g)];
   assert(rules.some(m=>m[1].split(',').includes('#venModal #'+id)&&m[2].includes('background:'+color+'!important')),id);
