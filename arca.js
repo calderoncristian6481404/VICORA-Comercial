@@ -153,7 +153,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       const value=await request('credit/prepare','POST',body,(await boundSession(expectedToken)).access_token);
       if(![3,8,13].includes(value.document_type)||value.status!=='PREPARADO_NO_EMITIDO'||typeof value.operation!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(value.operation))throw new Error('Preparación de Nota C no verificable.');return value;
     },
-    async creditStatus(body,expectedToken){if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Venta requerida.');return checkedCredit(await request('credit/status','POST',body,(await boundSession(expectedToken)).access_token));},
+    async creditStatus(body,expectedToken){if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Venta requerida.');const token=(await boundSession(expectedToken)).access_token,value=checkedCredit(await request('credit/status','POST',body,token));await boundSession(token);if(value.status==='AUTORIZADO_PROD_VERIFICADO')verifiedViews.set(value,{token,saleRef:body.saleRef,operation:value.operation,credit:true});return value;},
     async creditRequest(body,expectedToken){
       if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Venta requerida.');
       const capability=await this.capabilities(expectedToken);if(capability.credit_c_enabled!==true||capability.completion_enabled!==true||capability.completion_mode!=='PRODUCCION')throw new Error('Autorización de nota de crédito deshabilitada.');
@@ -166,11 +166,14 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       const token=(await boundSession(expectedToken)).access_token;
       const value=await recover(body,token,credit,waiting());await boundSession(token);return value;
     },
-    async creditDocument(body,format,expectedToken){
-      if(!['A4','80mm'].includes(format))throw new Error('Formato no disponible.');const status=await this.creditStatus(body,expectedToken);
+    async creditDocument(body,format,expectedToken,viewedStatus=null){
+      if(!['A4','80mm'].includes(format))throw new Error('Formato no disponible.');if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Venta requerida.');
+      const sessionToken=(await boundSession(expectedToken)).access_token,seen=viewedStatus&&verifiedViews.get(viewedStatus);
+      // The in-memory view avoids a repeated UI request only. The document endpoint independently authorizes every download.
+      const status=seen?.credit===true&&seen.token===sessionToken&&seen.saleRef===body.saleRef&&seen.operation===viewedStatus.operation?checkedCredit(viewedStatus):await this.creditStatus(body,sessionToken);
       if(status.status!=='AUTORIZADO_PROD_VERIFICADO'||![3,8,13].includes(status.receipt?.kind)||status.authorization_verified!==true||status.document_available!==true)throw new Error('Nota de crédito sin CAE verificado.');
-      const token=(await boundSession(expectedToken)).access_token,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
-      try{const response=await fetchImpl(origin+'/v1/fiscal/credit/document',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Authorization:'Bearer '+token,...(businessContext?{'X-Vicora-Context':businessContext}:{}),'Content-Type':'application/json'},body:JSON.stringify({...body,format})});if(!response.ok||response.headers.get('content-type')?.split(';')[0]!=='application/pdf')throw new Error();const blob=await response.blob();if(blob.size>8*1024*1024||await blob.slice(0,5).text()!=='%PDF-')throw new Error();return blob;}catch(_){throw new Error('Documento de Nota C no disponible; no se reenvió.');}finally{clearTimeout(timer);}
+      const token=(await boundSession(sessionToken)).access_token,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+      try{const response=await fetchImpl(origin+'/v1/fiscal/credit/document',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal,headers:{Authorization:'Bearer '+token,...(businessContext?{'X-Vicora-Context':businessContext}:{}),'Content-Type':'application/json'},body:JSON.stringify({...body,format})});if(!response.ok||response.headers.get('content-type')?.split(';')[0]!=='application/pdf')throw new Error();const blob=await response.blob();if(blob.size>8*1024*1024||await blob.slice(0,5).text()!=='%PDF-')throw new Error();await boundSession(token);return blob;}catch(_){throw new Error('Documento de Nota C no disponible; no se reenvió.');}finally{clearTimeout(timer);}
     },
     async taxSettings(expectedToken){return request('settings','GET',null,(await boundSession(expectedToken)).access_token);},
     async saveTaxSettings(version,data,expectedToken){
@@ -621,7 +624,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       for(const format of (preferred==='80mm'?['80mm','A4']:['A4','80mm']))for(const print of [true,false]){
         const download=node('button',(print?'Imprimir ':'Descargar PDF ')+(credit?'Nota de Crédito '+creditLetter+' ':'')+format);download.type='button';
         download.onclick=async()=>{if(download.disabled)return;download.disabled=true;const popup=print?root.open('','_blank'):null;
-          try{if(popup)popup.document.body.textContent='Verificando documento fiscal…';await guardView();const blob=await (credit?api.creditDocument(body,format,viewToken):api.document(body,format,viewToken,value));await guardView();deliverPdf(blob,{print,format,popup,name:'vicora-'+(credit?'nota-credito-c':'factura-arca')+'-'+format+'.pdf'});}
+          try{if(popup)popup.document.body.textContent='Verificando documento fiscal…';await guardView();const blob=await (credit?api.creditDocument(body,format,viewToken,value):api.document(body,format,viewToken,value));await guardView();deliverPdf(blob,{print,format,popup,name:'vicora-'+(credit?'nota-credito-c':'factura-arca')+'-'+format+'.pdf'});}
           catch(_){if(popup)popup.close();view.d.append(node('p','No se pudo verificar el documento. Podés consultarlo nuevamente sin emitir.'));}finally{download.disabled=false;}};view.d.append(download);
       }
     }else view.d.append(node('p','No hay CAE verificado: no se habilitan PDF, QR ni impresión fiscal.'));
