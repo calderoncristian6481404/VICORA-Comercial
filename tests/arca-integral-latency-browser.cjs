@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
  try{
   const page=await browser.newPage({viewport:{width:390,height:844}});await page.route('https://app.invalid/**',r=>r.fulfill({body:'<!doctype html><body></body>'}));await page.goto('https://app.invalid/');
   await page.evaluate(()=>{
-   window.VICORA_ARCA_CONFIG={enabled:true,apiOrigin:'https://fiscal.invalid'};window.calls=[];window.times={};
+   window.VICORA_ARCA_CONFIG={enabled:true,apiOrigin:'https://fiscal.invalid'};window.calls=[];window.times={};window.addEventListener('vicora:fiscal-progress',e=>{if(e.detail.stage==='document_ready')times.pdfReady=performance.now()});
    window.db={auth:{getUser:async()=>({data:{user:{id:'SYNTHETIC'}}}),getSession:async()=>({data:{session:{access_token:'SYNTHETIC'}}})},from:()=>({select(){return this},eq(){return this},limit:async()=>({data:[{id_negocio:'LAB',rol:'VENDEDOR',estado:'ACTIVO'}]})})};
    const state={status:'AUTORIZADO_PROD_VERIFICADO',environment:'PRODUCCION',operation:'00000000-0000-4000-8000-000000000001',receipt:{point:4,kind:11,number:1,cae:'12345678901234',expiry:'20261231',date:'2026-12-04'},authorization_verified:true,document_available:true,can_send:false,runtime_enabled:false};
    window.fetch=async(url,opts)=>{
@@ -23,6 +23,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   await page.evaluate(()=>window.flow);
   const result=await page.evaluate(()=>({click_to_print_options_seconds:(performance.now()-times.click)/1000,authorization_to_print_options_seconds:(performance.now()-times.authorized)/1000,calls,print_options:[...document.querySelectorAll('dialog[open] button')].filter(b=>/^Imprimir (A4|80mm)$/.test(b.textContent)).length}));
   assert.equal(result.print_options,2);assert.equal(result.calls.filter(x=>x==='complete').length,1);assert.equal(result.calls.filter(x=>x==='reconcile').length,1);assert.equal(result.calls.filter(x=>x==='document').length,1);
+  await page.waitForFunction(()=>Number.isFinite(times.pdfReady),{},{timeout:10000});const pdfReady=await page.evaluate(()=>(times.pdfReady-times.click)/1000);assert.ok(result.authorization_to_print_options_seconds<.5);assert.ok(pdfReady>result.click_to_print_options_seconds+4);result.pdf_ready_seconds=pdfReady;
   assert.ok(result.click_to_print_options_seconds<65);console.log(JSON.stringify({status:'PASS',synthetic_only:true,hosted_performance_verified:false,model_delay_seconds:59.5686,immediate,...result}));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

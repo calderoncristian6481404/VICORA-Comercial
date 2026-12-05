@@ -678,6 +678,19 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     const {data,error}=await db.auth.getSession(),token=data?.session?.access_token;
     if(error||!token||generation!==installation)throw new Error('Iniciá sesión nuevamente.');
     async function sameSession(){const current=await db.auth.getSession();if(generation!==installation||current.error||current.data?.session?.access_token!==token)throw new Error('La sesión cambió. Consultá el estado antes de continuar.');}
+    async function present(value){
+      const shown=await showStatus(body,value,false,token);
+      if(options.format&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&value.authorization_verified===true&&value.document_available===true){
+        // Only PDF/printing is asynchronous here. Authorization, persistence and
+        // independent reconciliation have already completed; never emit again.
+        options.delivery=Promise.resolve().then(async()=>{
+          await sameSession();const pdf=await api.document(body,options.format,token,value);await sameSession();
+          deliverPdf(pdf,{print:true,format:options.format,popup:options.popup,name:'vicora-factura-'+options.format+'.pdf'});options.delivered=true;
+          if(typeof root.dispatchEvent==='function'&&typeof root.CustomEvent==='function')root.dispatchEvent(new root.CustomEvent('vicora:fiscal-progress',{detail:{stage:'document_ready'}}));
+        }).catch(()=>{if(options.popup&&!options.popup.closed)options.popup.close();const visible=document.querySelector('dialog.vf-dialog[open]');if(visible)visible.append(node('p','La factura permanece registrada. No se pudo verificar el PDF; podés descargarlo desde estas opciones sin volver a emitir.'));});
+      }
+      return shown;
+    }
     const choiceKey=token+'|'+body.saleRef;
     if(choosing.has(choiceKey))return choosing.get(choiceKey);
     const pending=(async()=>{
@@ -685,9 +698,8 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       const capability=api.supportsCoordinated(token)?{coordinated_completion_enabled:true}:await refresh(token);await sameSession();
       if(capability.coordinated_completion_enabled===true){
         try{
-          const result=await api.coordinated(body,token,options.format||null);await sameSession();
-          if(result.pdf){deliverPdf(result.pdf,{print:true,format:options.format,popup:options.popup,name:'vicora-factura-'+options.format+'.pdf'});options.delivered=true;}
-          return showStatus(body,result.value,false,token);
+          const result=await api.coordinated(body,token,null);await sameSession();
+          return present(result.value);
         }catch(error){
           // Delivery uncertainty permits only a read/consultation, never POST fallback.
           await sameSession();const observed=await api.status(body,token);await sameSession();
@@ -724,11 +736,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       await sameSession();
       if(['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)&&capability.completion_enabled===true)value=await api.authorizeAndConfirm(body,token);
       await sameSession();
-      if(options.format&&value.status==='AUTORIZADO_PROD_VERIFICADO'){
-        const pdf=await api.document(body,options.format,token,value);await sameSession();
-        deliverPdf(pdf,{print:true,format:options.format,popup:options.popup,name:'vicora-factura-'+options.format+'.pdf'});options.delivered=true;
-      }
-      return showStatus(body,value,false,token);
+      return present(value);
     })().finally(()=>choosing.delete(choiceKey));
     choosing.set(choiceKey,pending);return pending;
   };
@@ -738,7 +746,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     const run=format=>{
       const ctx={...options,format,popup:format?root.open('','_blank'):null};
       if(ctx.popup)ctx.popup.document.body.textContent='Preparando comprobante fiscal…';
-      return processing('Procesando factura electrónica',()=>launchEmission(body,ctx)).finally(()=>{if(ctx.popup&&!ctx.delivered&&!ctx.popup.closed)ctx.popup.close();});
+      return processing('Procesando factura electrónica',()=>launchEmission(body,ctx)).finally(()=>{if(ctx.popup&&!ctx.delivery&&!ctx.delivered&&!ctx.popup.closed)ctx.popup.close();});
     };
     let task;
     if(options.print){

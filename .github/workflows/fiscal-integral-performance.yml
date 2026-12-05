@@ -1,7 +1,7 @@
 name: Fiscal immediate print and safety
 on:
   pull_request:
-    paths: ['arca.js','ventas.js','tests/arca-integral*','.github/workflows/fiscal-integral-performance.yml']
+    paths: ['arca.js','ventas.js','index.html','tests/fiscal-assets.json','tests/check-fiscal-assets.cjs','tests/arca-integral*','.github/workflows/fiscal-integral-performance.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --check arca.js && node --check ventas.js
+      - run: node tests/check-fiscal-assets.cjs
       - run: node tests/arca-completion.test.cjs
       - run: node tests/arca-integral-performance.test.cjs
       - run: npm install --no-save --package-lock=false playwright@1.58.2
