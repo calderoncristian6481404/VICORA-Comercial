@@ -182,7 +182,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
       if(!Number.isSafeInteger(version)||version<0||!data||typeof data!=='object')throw new Error('Datos fiscales inválidos.');
       return request('settings','PUT',{version,data},(await boundSession(expectedToken)).access_token);
     },
-    async coordinated(body,expectedToken,format=null){
+    async coordinated(body,expectedToken,format=null,inlineOnly=false){
       if(!body||Object.keys(body).join(',')!=='saleRef'||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128||format!==null&&!['A4','80mm'].includes(format))throw new Error('Referencia o formato inválido.');
       const token=(await boundSession(expectedToken)).access_token,key='coordinated|'+token+'|'+body.saleRef;
       if(workflows.has(key))return workflows.get(key);
@@ -202,7 +202,7 @@ function client({db,apiOrigin,fetchImpl=root.fetch,timeoutMs=60000,businessConte
           const bytes=Uint8Array.from(atob(d.base64),c=>c.charCodeAt(0));pdf=new Blob([bytes],{type:'application/pdf'});
           if(pdf.size>8*1024*1024||await pdf.slice(0,5).text()!=='%PDF-')throw new Error('Documento no verificable.');
         }else if(!['NOT_REQUESTED','UNAVAILABLE','DEFERRED'].includes(result.document_status))throw new Error('Documento no verificable.');
-        if(format&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&(result.document_status==='DEFERRED'||result.consultation_performed===false&&result.state.status!=='AUTORIZADO_PROD_VERIFICADO')){
+        if(!inlineOnly&&format&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&(result.document_status==='DEFERRED'||result.consultation_performed===false&&result.state.status!=='AUTORIZADO_PROD_VERIFICADO')){
           verifiedViews.set(value,{token,saleRef:body.saleRef,operation:value.operation});
           try{pdf=await api.document(body,format,token,value);}
           catch(_){value=await api.status(body,token);if(value.operation!==operation)throw new Error('La operación cambió.');}
@@ -678,13 +678,13 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     const {data,error}=await db.auth.getSession(),token=data?.session?.access_token;
     if(error||!token||generation!==installation)throw new Error('Iniciá sesión nuevamente.');
     async function sameSession(){const current=await db.auth.getSession();if(generation!==installation||current.error||current.data?.session?.access_token!==token)throw new Error('La sesión cambió. Consultá el estado antes de continuar.');}
-    async function present(value){
+    async function present(value,inlinePdf=null){
       const shown=await showStatus(body,value,false,token);
       if(options.format&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&value.authorization_verified===true&&value.document_available===true){
         // Only PDF/printing is asynchronous here. Authorization, persistence and
         // independent reconciliation have already completed; never emit again.
         options.delivery=Promise.resolve().then(async()=>{
-          await sameSession();const pdf=await api.document(body,options.format,token,value);await sameSession();
+          await sameSession();const pdf=inlinePdf||await api.document(body,options.format,token,value);await sameSession();
           deliverPdf(pdf,{print:true,format:options.format,popup:options.popup,name:'vicora-factura-'+options.format+'.pdf'});options.delivered=true;
           if(typeof root.dispatchEvent==='function'&&typeof root.CustomEvent==='function')root.dispatchEvent(new root.CustomEvent('vicora:fiscal-progress',{detail:{stage:'document_ready'}}));
         }).catch(()=>{if(options.popup&&!options.popup.closed)options.popup.close();const visible=document.querySelector('dialog.vf-dialog[open]');if(visible)visible.append(node('p','La factura permanece registrada. No se pudo verificar el PDF; podés descargarlo desde estas opciones sin volver a emitir.'));});
@@ -698,8 +698,8 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       const capability=api.supportsCoordinated(token)?{coordinated_completion_enabled:true}:await refresh(token);await sameSession();
       if(capability.coordinated_completion_enabled===true){
         try{
-          const result=await api.coordinated(body,token,null);await sameSession();
-          return present(result.value);
+          const result=await api.coordinated(body,token,options.format||null,true);await sameSession();
+          return present(result.value,result.pdf);
         }catch(error){
           // Delivery uncertainty permits only a read/consultation, never POST fallback.
           await sameSession();const observed=await api.status(body,token);await sameSession();

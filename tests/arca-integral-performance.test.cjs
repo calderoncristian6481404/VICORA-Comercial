@@ -52,3 +52,9 @@ test('a changed operation during deferred consultation is rejected without anoth
  const calls=[];const f=fixture(async(u)=>{const p=u.split('/').at(-1);calls.push(p);return p==='complete'?ok({state:{...verified,status:'PENDIENTE_CONCILIACION',authorization_verified:false,document_available:false,receipt:undefined},consultation_performed:false,document_status:'NOT_REQUESTED'}):ok({...verified,operation:'00000000-0000-4000-8000-000000000099'});});
  await assert.rejects(f.c.coordinated(body,null,'A4'));assert.deepEqual(calls,['complete','reconcile']);
 });
+
+test('native UI accepts inline PDF only; legacy pending fallback does not delay print options',async()=>{
+ const calls=[];const f=fixture(async(u)=>{const p=u.split('/').at(-1);calls.push(p);return p==='complete'?ok({state:{...verified,status:'PENDIENTE_CONCILIACION',authorization_verified:false,document_available:false,receipt:undefined},consultation_performed:false,document_status:'NOT_REQUESTED'}):ok(verified)});
+ const result=await f.c.coordinated(body,null,'A4',true);
+ assert.equal(result.pdf,null);assert.equal(result.value.status,verified.status);assert.deepEqual(calls,['complete','reconcile']);
+});
