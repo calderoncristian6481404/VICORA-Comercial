@@ -1,7 +1,8 @@
 {
-  "version": "20261206-factura-unificada-v1",
+  "version": "20261206-alta-guiada-v1",
   "files": {
-    "arca.js": "7223ee86650bb6300f0e88be1ff6be550853a3ddbedd59c180963dc51e63de5c",
-    "ventas.js": "8c9ebd622777ec8fde591ae379750fe5c484f2f39307fe40c79c9715fafd5018"
+    "arca.js": "42d8f64c24764ed93dcddba75e35d18a4d96201b048f4f6b1c88cf2db03f9a6a",
+    "ventas.js": "8c9ebd622777ec8fde591ae379750fe5c484f2f39307fe40c79c9715fafd5018",
+    "fiscal-onboarding.js": "4092e6732ed910345235841758ba7bcc5b2e8a3a5fa4c76b15e23f719afce18d"
   }
 }

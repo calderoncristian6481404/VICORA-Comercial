@@ -1,0 +1,28 @@
+{
+  "synthetic_only": true,
+  "hosted_requests": 0,
+  "results": [
+    {
+      "width": 390,
+      "invalid_checksum_blocked": true,
+      "ri_guidance": true,
+      "no_default_vat": true,
+      "partial_draft_resumed": true,
+      "submission_not_activation": true,
+      "expired_subscription_write_rejected": true,
+      "revoked_session_write_rejected": true,
+      "responsive": true
+    },
+    {
+      "width": 1280,
+      "invalid_checksum_blocked": true,
+      "ri_guidance": true,
+      "no_default_vat": true,
+      "partial_draft_resumed": true,
+      "submission_not_activation": true,
+      "expired_subscription_write_rejected": true,
+      "revoked_session_write_rejected": true,
+      "responsive": true
+    }
+  ]
+}
