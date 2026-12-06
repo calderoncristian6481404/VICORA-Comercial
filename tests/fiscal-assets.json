@@ -1,7 +1,7 @@
 {
-  "version": "20261205-native-inline-v1",
+  "version": "20261206-factura-unificada-v1",
   "files": {
-    "arca.js": "cd673d302a7f7e0108cd510f528082195e4a92fb49b560f11f6b7e90fccdf939",
-    "ventas.js": "f13a4c52da238cc74b82f9ebab1eeae12f314290975c008656feabdf2ad3cf5b"
+    "arca.js": "7223ee86650bb6300f0e88be1ff6be550853a3ddbedd59c180963dc51e63de5c",
+    "ventas.js": "8c9ebd622777ec8fde591ae379750fe5c484f2f39307fe40c79c9715fafd5018"
   }
 }

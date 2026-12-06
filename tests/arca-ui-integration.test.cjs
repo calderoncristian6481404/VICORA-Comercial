@@ -92,3 +92,23 @@ test('unverified production consultation cannot print or pretend it received CAE
  assert.ok(!s.calls.some(x=>['request','prepare'].includes(x[0])));
 });
 
+
+test('unified history is read first; only absent/prepared status offers explicit generation',async()=>{
+ for(const status of ['NO_DISPONIBLE','PREPARADO_NO_EMITIDO','AUTORIZADO_PROD_VERIFICADO','RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','BLOQUEADO','RECHAZADO','CONFLICTO_BLOQUEADO','EMISION_BLOQUEADA']){
+  const extra=status==='AUTORIZADO_PROD_VERIFICADO'?{environment:'PRODUCCION',authorization_verified:true,document_available:true}:status==='PENDIENTE_CONCILIACION'?{environment:'PRODUCCION'}:{};
+  const s=await ui(result(status,extra));let clicks=[];
+  await s.browser.vicoraArcaConsultarEstado({saleRef:'SALE'},{onIssue:token=>clicks.push(token)});
+  const btn=s.dialogs.find(d=>d.open).children.find(c=>c.textContent==='Generar e imprimir factura');
+  const eligible=['NO_DISPONIBLE','PREPARADO_NO_EMITIDO'].includes(status);
+  assert.equal(!!btn,eligible,status);assert.deepEqual(s.calls.map(c=>c[0]),eligible?['status','capabilities']:['status']);assert.equal(clicks.length,0);
+  if(btn){await btn.onclick();assert.deepEqual(clicks,['SYNTHETIC_ONLY']);}
+  assert.ok(!s.calls.some(c=>['prepare','request','complete','reconcile'].includes(c[0])));
+ }
+});
+test('unified history denies generate when capability disabled and stale session cannot emit',async()=>{
+ const s=await ui(result('NO_DISPONIBLE'),{ready:false});
+ await s.browser.vicoraArcaConsultarEstado({saleRef:'SALE'},{onIssue:()=>{throw Error('MUST_NOT_ISSUE')}});
+ assert.ok(!s.dialogs.find(d=>d.open).children.some(c=>c.textContent==='Generar e imprimir factura'));
+ const t=await ui(result('NO_DISPONIBLE'));
+ await assert.rejects(t.browser.vicoraArcaIniciarEmision({saleRef:'SALE'},{expectedToken:'STALE'}),/sesión cambió/);assert.equal(t.calls.length,0);
+});

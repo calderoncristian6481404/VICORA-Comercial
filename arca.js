@@ -638,7 +638,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     return capability;
   }
   root.vicoraArcaRefrescarDisponibilidad=refresh;
-  async function showStatus(body,value,credit=false,expectedToken=null){
+  async function showStatus(body,value,credit=false,expectedToken=null,onIssue=null){
     const viewed=await db.auth.getSession(),viewToken=expectedToken||viewed.data?.session?.access_token;
     async function guardView(){const now=await db.auth.getSession();if(!viewToken||now.error||now.data?.session?.access_token!==viewToken||generation!==installation)throw new Error('La sesión cambió. Cerrá esta ventana.');}
     await guardView();
@@ -665,6 +665,9 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     if(credit&&['PREPARADO_NO_EMITIDO','EMISION_BLOQUEADA'].includes(value.status)){
       const send=node('button','Solicitar autorización de esta Nota de Crédito '+creditLetter);send.type='button';send.onclick=async()=>{if(send.disabled)return;send.disabled=true;try{if(!await fiscalConfirm('Autorizar Nota de Crédito '+creditLetter+' total','La nota fiscal no devuelve productos al stock, no registra reintegros y no modifica caja, cobros ni la venta. ¿Confirmás la autorización del total del original?'))return;const result=await processing('Generando Nota de Crédito '+creditLetter,()=>api.creditAuthorizeAndConfirm(body,viewToken));view.d.close();await showStatus(body,result,true,viewToken);}catch(_){send.hidden=true;const check=node('button','Consultar estado de esta nota (sin emitir)');check.type='button';check.onclick=async()=>{if(check.disabled)return;check.disabled=true;try{const result=await processing('Verificando Nota de Crédito '+creditLetter,()=>api.confirmPending(body,viewToken,true));await guardView();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){view.d.append(node('p','La verificación sigue pendiente. No reenvíes.'));}finally{check.disabled=false;}};view.d.append(node('p','No se confirmó el resultado. Consultá la misma nota sin emitir nuevamente.'),check);}finally{if(!send.hidden)send.disabled=false;}};view.d.append(send);
     }
+    if(!credit&&typeof onIssue==='function'&&['NO_DISPONIBLE','PREPARADO_NO_EMITIDO'].includes(value.status)){
+      const issue=node('button','Generar e imprimir factura');issue.type='button';issue.onclick=async()=>{if(issue.disabled)return;issue.disabled=true;try{await guardView();view.d.close();await onIssue(viewToken);}catch(_){view.d.append(node('p','La sesión cambió o la facturación no está disponible. Volvé a consultar la venta.'));if(!view.d.open)view.d.showModal();}finally{issue.disabled=false;}};view.d.append(issue);
+    }
     const loadCredit=async()=>{if(!credit&&value.status==='AUTORIZADO_PROD_VERIFICADO'&&[1,6,11].includes(value.receipt?.kind)){
       const cap=await refresh(viewToken);await guardView();if(!view.d.open)return;if(cap.credit_c_enabled===true&&(cap.credit_document_types||[13]).includes(({1:3,6:8,11:13})[value.receipt.kind])){const note=node('button','Ver / preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');note.type='button';note.onclick=async()=>{note.disabled=true;try{const state=await api.creditStatus(body,viewToken);if(state.status!=='NO_DISPONIBLE'){const result=['RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','CONSULTA_REGISTRADA'].includes(state.status)?await processing('Verificando Nota de Crédito',()=>api.confirmPending(body,viewToken,true)):state;view.d.close();return showStatus(body,result,true,viewToken);}const form=dialog('Preparar Nota de Crédito '+({1:'A',6:'B',11:'C'})[value.receipt.kind]+' total');view.d.close();form.d.append(node('p','Original: '+String(value.receipt.point).padStart(5,'0')+'-'+String(value.receipt.number).padStart(8,'0')+' · '+value.receipt.date),node('p','Sólo por una anulación fiscal legítima. El servidor toma el total y los datos del original verificado. Esto no registra una devolución comercial ni un reintegro.'));
       const reason=node('textarea');reason.maxLength=512;reason.placeholder='Motivo legítimo';reason.setAttribute('aria-label','Motivo legítimo de la Nota C');const prepare=node('button','Preparar nota de crédito (sin emitir)');prepare.type='button';prepare.onclick=async()=>{if(reason.value.trim().length<5)return;prepare.disabled=true;try{const result=await api.creditPrepare({...body,reason:reason.value.trim()},viewToken);form.d.close();view.d.close();await showStatus(body,result,true,viewToken);}catch(_){form.d.append(node('p','Preparación bloqueada. No se emitió ni se reservó numeración.'));}finally{prepare.disabled=false;}};form.d.append(reason,prepare,form.close);form.d.showModal();}catch(_){view.d.append(node('p','No se pudo consultar la Nota C. La factura original permanece conservada.'));}finally{note.disabled=false;}};view.d.append(note);}
@@ -677,6 +680,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     if(!body||Object.keys(body).length!==1||typeof body.saleRef!=='string'||!body.saleRef||body.saleRef.length>128)throw new Error('Referencia de venta inválida.');
     const {data,error}=await db.auth.getSession(),token=data?.session?.access_token;
     if(error||!token||generation!==installation)throw new Error('Iniciá sesión nuevamente.');
+    if(options.expectedToken&&options.expectedToken!==token)throw new Error('La sesión cambió. Consultá el estado antes de continuar.');
     async function sameSession(){const current=await db.auth.getSession();if(generation!==installation||current.error||current.data?.session?.access_token!==token)throw new Error('La sesión cambió. Consultá el estado antes de continuar.');}
     async function present(value,inlinePdf=null){
       const shown=await showStatus(body,value,false,token);
@@ -759,12 +763,17 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     }else task=run(null);
     const work=task.finally(()=>immediate.delete(key));immediate.set(key,work);return work;
   };
-  root.vicoraArcaConsultarEstado=async body=>{
+  root.vicoraArcaConsultarEstado=async (body,options={})=>{
     const before=await db.auth.getSession(),token=before.data?.session?.access_token;
     if(before.error||!token||generation!==installation)throw new Error('Iniciá sesión nuevamente.');
     const value=await api.status(body,token),after=await db.auth.getSession();
     if(after.error||after.data?.session?.access_token!==token||generation!==installation)throw new Error('La sesión cambió. Consultá el estado nuevamente.');
-    return showStatus(body,value,false,token);
+    // History always starts with a read. Only explicitly eligible states offer generation.
+    let onIssue=null;
+    if(typeof options.onIssue==='function'&&['NO_DISPONIBLE','PREPARADO_NO_EMITIDO'].includes(value.status)){
+      try{const cap=await refresh(token);if(cap.preparation_enabled===true&&cap.completion_enabled===true)onIssue=options.onIssue;}catch(_){/* status stays readable */}
+    }
+    return showStatus(body,value,false,token,onIssue);
   };
   let capability;try{capability=await refresh();}catch(_){capability=null;}
   if(button&&role==='ADMINISTRADOR'){

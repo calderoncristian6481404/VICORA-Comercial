@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {client}=require('../arca.js');
 function screen(enabled=false,paper='80'){
  const elements={},writes=[],events=[];
- const ctx={document:{addEventListener(){}},window:{VICORA_ARCA_UI_HABILITADA:enabled,vicoraArcaIniciarEmision:async(b,options={})=>{if(options.beforeStart)await options.beforeStart();events.push(['fiscal',b]);},open:()=>({document:{open(){},write:s=>writes.push(s),close(){}},addEventListener(){}})},
+ const ctx={document:{addEventListener(){}},window:{VICORA_ARCA_UI_HABILITADA:enabled,vicoraArcaIniciarEmision:async(b,options={})=>{if(options.beforeStart)await options.beforeStart();events.push(['fiscal',b,options]);},open:()=>({document:{open(){},write:s=>writes.push(s),close(){}},addEventListener(){}})},
   localStorage:{getItem:()=>JSON.stringify({papel:paper})},perfil:{id_negocio:'COMMERCE-A'},negocio:{nombre:'Comercio'},esc:s=>String(s??''),Intl,Date,Number,console,
   $:id=>elements[id]??=( {} ),notificarVicora:(...a)=>events.push(['message',...a]),clienteVerificarAcceso:async()=>{},db:{},vicoraBloquearEdicion:()=>false,vicoraExigirSuscripcionVigente:async()=>{}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync(require.resolve('../ventas.js'),'utf8'),ctx);
@@ -20,19 +20,22 @@ test('ordinary ticket requires no fiscal identity/client and is explicitly nonfi
 });
 test('per-sale selector never sends automatically and ordinary-ticket/later choices do not call fiscal API',async()=>{
  const {ctx,elements,events}=screen(true);ctx.venElegirComprobante('SALE-A');
- assert.deepEqual(events,[]);assert.match(elements.venModal.innerHTML,/Ticket VICORA \(no fiscal\)/);
+ assert.deepEqual(events,[]);assert.match(elements.venModal.innerHTML,/Ticket común \(no fiscal\)/);
  await elements.venElegirComun.onclick();elements.venElegirMasTarde.onclick();
  assert.equal(events.filter(e=>e[0]==='fiscal').length,0);assert.equal(events.filter(e=>e[0]==='ticket').length,1);
 });
 test('una habilitación del comercio permite elegir libremente el ticket de cada venta, sin reactivar ARCA',async()=>{
  const {ctx,elements,events}=screen(true);
  ctx.venElegirComprobante('VENTA-FISCAL');
- assert.match(elements.venModal.innerHTML,/Ticket VICORA \(no fiscal\)/);
+ assert.match(elements.venModal.innerHTML,/Ticket común \(no fiscal\)/);
  assert.match(elements.venModal.innerHTML,/Factura electrónica ARCA/);
+ assert.equal((elements.venModal.innerHTML.match(/<button\b/g)||[]).length,3);
+ assert.doesNotMatch(elements.venModal.innerHTML,/venElegirImprimirArca/);
  assert.doesNotMatch(elements.venModal.innerHTML,/Solicitar habilitación|Habilitar para esta venta/);
  elements.venElegirArca.onclick();
  await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(events.filter(e=>e[0]==='fiscal').map(e=>e[1].saleRef),['VENTA-FISCAL']);
+ assert.equal(events.find(e=>e[0]==='fiscal')[2].print,true);
  ctx.venElegirComprobante('VENTA-COMUN');
  await elements.venElegirComun.onclick();
  ctx.venElegirComprobante('VENTA-LUEGO');
@@ -41,7 +44,7 @@ test('una habilitación del comercio permite elegir libremente el ticket de cada
  assert.deepEqual(events.filter(e=>e[0]==='ticket').map(e=>e[1]),['VENTA-COMUN']);
  const disabled=screen(false);
  disabled.ctx.venElegirComprobante('VENTA-SIN-ARCA');
- assert.match(disabled.elements.venModal.innerHTML,/Ticket VICORA/); // selector remains useful without fiscal availability
+ assert.match(disabled.elements.venModal.innerHTML,/Ticket común/); // selector remains useful without fiscal availability
 });
 
 test('explicit invoice choice sends only the existing sale reference, never a commercial mutation',async()=>{
@@ -79,3 +82,5 @@ test('receipt colors override the global important theme and use a fresh asset v
  }
 });
 
+
+test('detalle: una entrada fiscal, consulta primero y conserva las acciones comerciales',()=>{const source=fs.readFileSync(require.resolve('../ventas.js'),'utf8');const detail=source.slice(source.indexOf('<div class="ven-modal-foot ven-detalle-actions">'));const footer=detail.slice(0,detail.indexOf('</div>'));assert.match(footer,/id="venEmitirFiscal">Factura electrónica/);assert.doesNotMatch(footer,/venEmitirImprimirFiscal|venEstadoFiscal/);for(const id of ['venImprimir','venDevolucionParcial','venAnular','venCerrarDetalle'])assert.ok(footer.includes('id="'+id+'"'));assert.ok(detail.includes('vicoraArcaConsultarEstado({saleRef:v.id_venta},{onIssue:token=>venEmitirFiscalDesdeVenta(v.id_venta,true,token)})'));});
