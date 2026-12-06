@@ -95,7 +95,7 @@ test('unverified production consultation cannot print or pretend it received CAE
 
 test('unified history is read first; only absent/prepared status offers explicit generation',async()=>{
  for(const status of ['NO_DISPONIBLE','PREPARADO_NO_EMITIDO','AUTORIZADO_PROD_VERIFICADO','RESULTADO_INCIERTO','PENDIENTE_CONCILIACION','BLOQUEADO','RECHAZADO','CONFLICTO_BLOQUEADO','EMISION_BLOQUEADA']){
-  const extra=status==='AUTORIZADO_PROD_VERIFICADO'?{environment:'PRODUCCION',authorization_verified:true,document_available:true}:{};
+  const extra=status==='AUTORIZADO_PROD_VERIFICADO'?{environment:'PRODUCCION',authorization_verified:true,document_available:true}:status==='PENDIENTE_CONCILIACION'?{environment:'PRODUCCION'}:{};
   const s=await ui(result(status,extra));let clicks=[];
   await s.browser.vicoraArcaConsultarEstado({saleRef:'SALE'},{onIssue:token=>clicks.push(token)});
   const btn=s.dialogs.find(d=>d.open).children.find(c=>c.textContent==='Generar e imprimir factura');
