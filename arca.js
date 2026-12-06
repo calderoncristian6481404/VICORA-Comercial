@@ -589,8 +589,8 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
           : await db.from('vicora_arca_solicitudes_comercio').upsert(payload,{onConflict:'id_negocio'}).select('estado,solicitada_en,actualizada_en').single();
         if(error||!data||generation!==installation)throw new Error('REQUEST_NOT_SAVED');
         renderStatus(data);
-      }catch(_){
-        message.textContent='No se pudo guardar la solicitud. Revisá tu sesión o suscripción; si persiste, contactá a soporte VICORA.';
+      }catch(e){
+        message.textContent=e?.message==='SUBMITTED_REQUEST_CANNOT_BECOME_DRAFT'?'La solicitud ya fue enviada. Para corregirla, revisá los datos y enviá la solicitud actualizada; guardar borrador no cambia su estado.':'No se pudo confirmar el guardado. Cargá la solicitud antes de reintentar y revisá tu sesión o suscripción.';
         message.style.color='#991b1b';
       }finally{button.disabled=false;syncFallback();}
     }

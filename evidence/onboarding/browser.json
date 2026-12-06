@@ -4,6 +4,7 @@
   "results": [
     {
       "width": 390,
+      "monotributo_exento_skip_ri": true,
       "invalid_checksum_blocked": true,
       "ri_guidance": true,
       "no_default_vat": true,
@@ -15,6 +16,7 @@
     },
     {
       "width": 1280,
+      "monotributo_exento_skip_ri": true,
       "invalid_checksum_blocked": true,
       "ri_guidance": true,
       "no_default_vat": true,
