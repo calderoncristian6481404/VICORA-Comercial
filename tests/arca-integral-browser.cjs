@@ -17,7 +17,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
      if(route==='capabilities')value={completion_enabled:true,completion_mode:'PRODUCCION',coordinated_completion_enabled:true,preparation_enabled:true,configuration_enabled:false,document_types:[11],credit_c_enabled:window.enableCredit,credit_document_types:[13]};
      else if(route==='complete')value={state:{status:'AUTORIZADO_PROD_VERIFICADO',environment:'PRODUCCION',operation:'00000000-0000-4000-8000-000000000001',receipt:{point:4,kind:11,number:1,cae:'12345678901234',expiry:'20261231',date:'2026-12-04'},authorization_verified:true,document_available:true,can_send:false,runtime_enabled:false},document_status:'NOT_REQUESTED'};
      else throw Error('UNEXPECTED_ROUTE');
-     if(route==='complete'&&JSON.parse(opts.body).format){const format=JSON.parse(opts.body).format;value.document_status='READY';value.document={operation:value.state.operation,format,content_type:'application/pdf',base64:btoa('%PDF-SYNTHETIC-ONLY')};window.lastFormat=format;}
+     if(route==='complete'&&JSON.parse(opts.body).format&&JSON.parse(opts.body).saleRef!=='REVOKED_PDF_SYNTHETIC'){const format=JSON.parse(opts.body).format;value.document_status='READY';value.document={operation:value.state.operation,format,content_type:'application/pdf',base64:btoa('%PDF-SYNTHETIC-ONLY')};window.lastFormat=format;}
+     if(route==='complete'&&JSON.parse(opts.body).saleRef==='REVOKED_PDF_SYNTHETIC')value.document_status='DEFERRED';
      if(route==='complete'){window.savedState=value.state;window.authorizedAt=performance.now();window.delay=0;}
      return {ok:true,json:async()=>({...value,can_send:false,runtime_enabled:false})};
     };
