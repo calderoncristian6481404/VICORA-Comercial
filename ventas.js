@@ -49,6 +49,13 @@ s.textContent+=`
   font-size:13px!important;text-align:center!important}
 #venModal #venCerrarDetalle,#venModal #venCerrar{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}
 #venModal #venConfirmar{background:#15803d!important;color:#fff!important;border-color:#15803d!important}
+/* Detalle: un solo acceso fiscal; cerrar neutro en toda la fila. */
+#venModal .ven-detalle-actions #venImprimir{order:1}
+#venModal .ven-detalle-actions #venEmitirFiscal{order:2}
+#venModal .ven-detalle-actions #venDevolucionParcial{order:3}
+#venModal .ven-detalle-actions #venAnular{order:4}
+#venModal .ven-detalle-actions #venCerrarDetalle{order:5;grid-column:1/-1;background:#e9eef3!important;color:#334155!important;border-color:#dce4ec!important}
+#venModal .ven-detalle-actions #venCerrarDetalle:hover:not(:disabled){background:#dce4ec!important;border-color:#cbd5e1!important}
 @media(max-width:420px){
  #venModal .ven-dialog{padding:12px!important}
  #venModal .ven-modal-foot > button{font-size:12px!important;padding:12px 5px!important}
@@ -142,13 +149,13 @@ function venArcaDisponible(){
   return window.VICORA_ARCA_UI_HABILITADA===true
     && typeof window.vicoraArcaIniciarEmision==='function';
 }
-async function venEmitirFiscalDesdeVenta(idVenta,print=false){
+async function venEmitirFiscalDesdeVenta(idVenta,print=false,expectedToken=null){
   if(typeof window.vicoraArcaIniciarEmision!=='function')return venToast('Facturación fiscal no disponible','El comercio todavía no tiene habilitada la conexión ARCA.','advertencia');
   if(vicoraBloquearEdicion())return;
   try{
     // Idempotencia, verificación de rol, venta confirmada, CAE y tipo fiscal
     // corresponden EXCLUSIVAMENTE al adaptador de servidor, nunca a esta UI.
-    await window.vicoraArcaIniciarEmision({saleRef:idVenta},{print,beforeStart:async()=>{await venAcceso();await vicoraExigirSuscripcionVigente();}});
+    await window.vicoraArcaIniciarEmision({saleRef:idVenta},{print,expectedToken,beforeStart:async()=>{await venAcceso();await vicoraExigirSuscripcionVigente();}});
   }catch(e){
     venToast('Facturación pendiente',venError(e),'advertencia');
   }
@@ -160,15 +167,14 @@ function venElegirComprobante(idVenta){
     <p class="ven-info">La venta, el stock y el cobro ya quedaron registrados una sola vez.</p>
     <p class="ven-muted" style="margin:14px 0">¿Qué comprobante querés entregar?</p>
     <div style="display:grid;gap:10px">
-      <button type="button" class="vi-client-btn" id="venElegirComun">🧾 Ticket VICORA (no fiscal)</button>
-      <button type="button" class="vi-client-btn" id="venElegirArca">📄 Factura electrónica ARCA</button><button type="button" class="vi-client-btn" id="venElegirImprimirArca">Generar e imprimir factura</button>
+      <button type="button" class="vi-client-btn" id="venElegirComun">🧾 Ticket común (no fiscal)</button>
+      <button type="button" class="vi-client-btn" id="venElegirArca">📄 Factura electrónica ARCA</button>
       <button type="button" class="vi-client-btn alt" id="venElegirMasTarde">Más tarde</button>
     </div>
     <p class="ven-muted" style="margin-top:15px">El tipo A, B o C se determina según la situación fiscal del emisor y del receptor. También podrás emitir desde el historial.</p>
   </div></div>`;
   $('venElegirComun').onclick=async()=>{const btn=$('venElegirComun');if(btn.disabled)return;btn.disabled=true;const popup=window.open('','_blank');if(popup?.document?.body)popup.document.body.textContent='Preparando ticket VICORA no fiscal…';await venDetalle(idVenta,true,popup);};
-  $('venElegirImprimirArca').onclick=()=>{venCerrar();venEmitirFiscalDesdeVenta(idVenta,true);};
-  $('venElegirArca').onclick=()=>{venCerrar();venEmitirFiscalDesdeVenta(idVenta);};
+  $('venElegirArca').onclick=()=>{venCerrar();return venEmitirFiscalDesdeVenta(idVenta,true);};
   $('venElegirMasTarde').onclick=venCerrar;
 }
 // Per-business device preference only; never an authorization or accounting rule.
@@ -213,7 +219,7 @@ const consultaProductos=idsProductos.length
 if(consultaProductos.error)throw consultaProductos.error;
 const nombresProductos=new Map((consultaProductos.data||[]).map(p=>[String(p.id_producto),p.nombre]));
 det.forEach(p=>{p.nombre_producto=nombresProductos.get(String(p.id_producto))||p.id_producto;});
-const modal=$('venModal');modal.innerHTML=`<div class="ven-modal"><div class="ven-dialog"><h2>Venta ${esc(v.id_venta)}</h2><div class="ven-row" style="justify-content:space-between"><span>${esc(venFecha(v.fecha_venta))} · ${esc(v.cliente)}</span>${venEstado(v.estado)}</div><div class="ven-card" style="margin-top:16px"><h3>Productos</h3><div class="ven-table"><table class="ven-items"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>${det.map(p=>{return `<tr><td>${esc(p.nombre_producto||p.id_producto)}</td><td>${venNumero(p.cantidad)}</td><td>${venDinero(p.precio_unitario)}</td><td>${venDinero(p.subtotal)}</td></tr>`;}).join('')}</tbody></table></div><div class="ven-totals" style="margin-top:12px"><div><span>Descuento</span><strong>${venDinero(v.descuento)}</strong></div><div><strong>Total</strong><strong class="ven-total">${venDinero(v.total)}</strong></div><div><span>Saldo pendiente</span><strong>${venDinero(deuda?.saldo_pendiente||0)}</strong></div></div></div><div class="ven-card"><h3>Cobros registrados</h3>${cob.length?cob.map(p=>`<div class="ven-product"><span>${esc(venFecha(p.fecha_cobro))} · ${esc(p.medio_pago)} · ${esc(p.origen)}</span><strong>${venDinero(p.importe)}</strong></div>`).join(''):'<div class="ven-muted">Sin cobros registrados.</div>'}</div><div class="ven-modal-foot"><button class="vi-client-btn alt" id="venCerrarDetalle">Cerrar</button><button class="vi-client-btn" id="venImprimir">Ver / reimprimir ticket común</button>${v.estado==='CONFIRMADA'?'<button class="vi-client-btn" id="venEmitirFiscal">Factura ARCA</button><button class="vi-client-btn" id="venEmitirImprimirFiscal">Generar e imprimir factura</button><button class="vi-client-btn alt" id="venEstadoFiscal">Estado / documentos fiscales</button>'+'<button class="vi-client-btn alt" id="venDevolucionParcial">↩ Devolver productos</button><button class="vi-client-btn alt" id="venAnular">Anular venta</button>':''}</div></div></div>`;$('venCerrarDetalle').onclick=venCerrar;$('venImprimir').onclick=()=>venImprimir80(v,det,cob);if($('venEmitirFiscal'))$('venEmitirFiscal').onclick=()=>venEmitirFiscalDesdeVenta(v.id_venta);if($('venEmitirImprimirFiscal'))$('venEmitirImprimirFiscal').onclick=()=>venEmitirFiscalDesdeVenta(v.id_venta,true);if($('venEstadoFiscal'))$('venEstadoFiscal').onclick=async()=>{if(typeof window.vicoraArcaConsultarEstado!=='function')return venToast('Consulta fiscal no disponible','El ticket común sigue disponible. No vuelvas a registrar la venta.','advertencia');return window.vicoraArcaConsultarEstado({saleRef:v.id_venta}).catch(()=>venToast('Consulta fiscal no disponible','La venta y el ticket común no cambian.','advertencia'));};if($('venAnular'))$('venAnular').onclick=()=>venAbrirAnulacion(v);if($('venDevolucionParcial'))$('venDevolucionParcial').onclick=()=>venAbrirDevolucionParcial(v.id_venta);;if(imprimirDirecto)venImprimir80(v,det,cob,ticketWindow);}catch(e){if(ticketWindow&&!ticketWindow.closed)ticketWindow.close();venToast('No se pudo abrir la venta',venError(e),'error');}}
+const modal=$('venModal');modal.innerHTML=`<div class="ven-modal"><div class="ven-dialog"><h2>Venta ${esc(v.id_venta)}</h2><div class="ven-row" style="justify-content:space-between"><span>${esc(venFecha(v.fecha_venta))} · ${esc(v.cliente)}</span>${venEstado(v.estado)}</div><div class="ven-card" style="margin-top:16px"><h3>Productos</h3><div class="ven-table"><table class="ven-items"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>${det.map(p=>{return `<tr><td>${esc(p.nombre_producto||p.id_producto)}</td><td>${venNumero(p.cantidad)}</td><td>${venDinero(p.precio_unitario)}</td><td>${venDinero(p.subtotal)}</td></tr>`;}).join('')}</tbody></table></div><div class="ven-totals" style="margin-top:12px"><div><span>Descuento</span><strong>${venDinero(v.descuento)}</strong></div><div><strong>Total</strong><strong class="ven-total">${venDinero(v.total)}</strong></div><div><span>Saldo pendiente</span><strong>${venDinero(deuda?.saldo_pendiente||0)}</strong></div></div></div><div class="ven-card"><h3>Cobros registrados</h3>${cob.length?cob.map(p=>`<div class="ven-product"><span>${esc(venFecha(p.fecha_cobro))} · ${esc(p.medio_pago)} · ${esc(p.origen)}</span><strong>${venDinero(p.importe)}</strong></div>`).join(''):'<div class="ven-muted">Sin cobros registrados.</div>'}</div><div class="ven-modal-foot ven-detalle-actions"><button class="vi-client-btn" id="venImprimir">Ticket común</button>${v.estado==='CONFIRMADA'?'<button class="vi-client-btn" id="venEmitirFiscal">Factura electrónica</button><button class="vi-client-btn alt" id="venDevolucionParcial">↩ Devolver productos</button><button class="vi-client-btn alt" id="venAnular">Anular venta</button>':''}<button class="vi-client-btn alt" id="venCerrarDetalle">Cerrar</button></div></div></div>`;$('venCerrarDetalle').onclick=venCerrar;$('venImprimir').onclick=()=>venImprimir80(v,det,cob);if($('venEmitirFiscal'))$('venEmitirFiscal').onclick=async()=>{const btn=$('venEmitirFiscal');if(btn.disabled)return;if(typeof window.vicoraArcaConsultarEstado!=='function')return venToast('Consulta fiscal no disponible','El ticket común sigue disponible. No vuelvas a registrar la venta.','advertencia');btn.disabled=true;try{await window.vicoraArcaConsultarEstado({saleRef:v.id_venta},{onIssue:token=>venEmitirFiscalDesdeVenta(v.id_venta,true,token)});}catch(_){venToast('Consulta fiscal no disponible','La venta y el ticket común no cambian.','advertencia');}finally{btn.disabled=false;}};if($('venAnular'))$('venAnular').onclick=()=>venAbrirAnulacion(v);if($('venDevolucionParcial'))$('venDevolucionParcial').onclick=()=>venAbrirDevolucionParcial(v.id_venta);;if(imprimirDirecto)venImprimir80(v,det,cob,ticketWindow);}catch(e){if(ticketWindow&&!ticketWindow.closed)ticketWindow.close();venToast('No se pudo abrir la venta',venError(e),'error');}}
 
 
 // ============================================================
