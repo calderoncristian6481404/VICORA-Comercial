@@ -584,9 +584,9 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       try{
         const id=await member();
         const payload={...v,id_negocio:id,estado:submit?'SOLICITADA':'BORRADOR'};
-        const {data,error}=await db.from('vicora_arca_solicitudes_comercio')
-          .upsert(payload,{onConflict:'id_negocio'})
-          .select('estado,solicitada_en,actualizada_en').single();
+        const {data,error}=root.vicoraFiscalOnboarding
+          ? await root.vicoraFiscalOnboarding.persistRequest({db,business:id,values:v,submit})
+          : await db.from('vicora_arca_solicitudes_comercio').upsert(payload,{onConflict:'id_negocio'}).select('estado,solicitada_en,actualizada_en').single();
         if(error||!data||generation!==installation)throw new Error('REQUEST_NOT_SAVED');
         renderStatus(data);
       }catch(_){

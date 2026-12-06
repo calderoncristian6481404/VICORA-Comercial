@@ -1,8 +1,8 @@
 {
   "version": "20261206-alta-guiada-v1",
   "files": {
-    "arca.js": "42d8f64c24764ed93dcddba75e35d18a4d96201b048f4f6b1c88cf2db03f9a6a",
+    "arca.js": "7ec2157d2998dce83d4f12a5a72678f55a18bec6d18bee224e13c3ec925a0e41",
     "ventas.js": "8c9ebd622777ec8fde591ae379750fe5c484f2f39307fe40c79c9715fafd5018",
-    "fiscal-onboarding.js": "4092e6732ed910345235841758ba7bcc5b2e8a3a5fa4c76b15e23f719afce18d"
+    "fiscal-onboarding.js": "ec1d933d1bb927988a3d993904a10bfdd7f3a04bd90f76b9912c409c3eb49908"
   }
 }

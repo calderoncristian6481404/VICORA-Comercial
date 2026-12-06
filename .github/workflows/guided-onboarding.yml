@@ -1,0 +1,22 @@
+name: Guided fiscal onboarding (isolated)
+on:
+  pull_request:
+    paths: ['arca.js','fiscal-onboarding.js','tests/fiscal-onboarding*','tests/onboarding-fast-path.cjs','.github/workflows/guided-onboarding.yml']
+permissions:
+  contents: read
+jobs:
+  onboarding:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - run: |
+          node tests/fiscal-onboarding.test.cjs
+          node tests/fiscal-onboarding-persistence.test.cjs
+          node tests/arca-onboarding-readiness.test.cjs
+          node tests/onboarding-fast-path.cjs
+      - run: npm install --no-save --package-lock=false playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/fiscal-onboarding-browser.cjs
