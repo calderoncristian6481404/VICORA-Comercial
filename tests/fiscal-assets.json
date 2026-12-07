@@ -1,7 +1,7 @@
 {
-  "version": "20261207-alta-guiada-v2",
+  "version": "20261207-aviso-renovacion-v3",
   "files": {
-    "arca.js": "7c3f8ab87b2349d28bdaf584cc2cf5f41d88cec66ad534800ef20ddc67cac6d5",
+    "arca.js": "e79168ff9ea9db949094e61f1d4d00d9161106dcf2ea57dab1db791b5d184975",
     "ventas.js": "8c9ebd622777ec8fde591ae379750fe5c484f2f39307fe40c79c9715fafd5018",
     "fiscal-onboarding.js": "5bb8cd2c1bc0e02077673bda158e1d2bd0fd51a70b9f155e90b8984e2a224743"
   }
