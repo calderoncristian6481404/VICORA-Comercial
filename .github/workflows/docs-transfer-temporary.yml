@@ -1,0 +1,27 @@
+name: Assemble documentation transfer (temporary)
+on:
+  push:
+    branches: [docs/manual-facturacion-20261207]
+    paths: ['.vicora-doc-transfer/**']
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble and verify original PDFs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .vicora-doc-transfer/part-* > VICORA_Comercial_Manual_Completo_Con_Celular.pdf
+          echo 'db43e4485351aed3f2c5868a5617b41be4d4272f5c0c7d37f8a8c7189b556b6c  VICORA_Comercial_Manual_Completo_Con_Celular.pdf' | sha256sum -c -
+          echo '7fa9785a9d873a1892ee6102e410a3de1eb596b3bfebc48ebe755f6601fe95d6  VICORA_Guia_Facturacion_Electronica_Definitiva.pdf' | sha256sum -c -
+          node --check arca.js
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm -r .vicora-doc-transfer
+          git rm .github/workflows/docs-transfer-temporary.yml
+          git add VICORA_Comercial_Manual_Completo_Con_Celular.pdf
+          git commit -m 'docs: incorporar manual definitivo verificado'
+          git push origin HEAD:docs/manual-facturacion-20261207
