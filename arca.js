@@ -395,6 +395,14 @@ function delegatedRepresentation(container){
   const value=node('input');value.type='hidden';value.name='representation';value.value='DELEGADA';
   container.append(node('p','Emisión mediante representante autorizado'),node('p','Para utilizar la facturación electrónica de VICORA, deberás autorizar al representante correspondiente desde ARCA.'),value);return value;
 }
+// Documentation only: public PDF, no fiscal request or state change.
+function appendFiscalGuide(container){
+  const box=node('section');box.style.cssText='margin:12px 0 16px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:10px;background:#eff6ff;color:#1e3a8a';
+  const title=node('strong','Antes de comenzar');
+  const help=node('p','Consultá la guía paso a paso para registrar tu comercio y autorizar a VICORA en ARCA.');help.style.cssText='margin:6px 0 10px;font-size:13px;line-height:1.5';
+  const link=node('a','Ver guía de facturación electrónica (PDF)');link.href='./VICORA_Guia_Facturacion_Electronica_Definitiva.pdf';link.target='_blank';link.rel='noopener noreferrer';link.style.cssText='display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:8px 14px;border-radius:8px;background:#1958ad;color:#fff;text-decoration:none;font-weight:700;font-size:13px;max-width:100%;white-space:normal';
+  box.append(title,help,link);container.append(box);
+}
 root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
   const generation=++installation;
   for(const name of ['vicoraArcaIniciarEmision','vicoraArcaConsultarEstado','vicoraArcaRefrescarDisponibilidad'])delete root[name];
@@ -410,6 +418,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
     view.d.style.cssText='box-sizing:border-box;width:min(680px,calc(100vw - 20px));max-width:680px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #dfe5ef;border-radius:16px;padding:clamp(14px,3vw,26px);color:#243247;background:#fff;box-shadow:0 22px 70px #11182733';
     const heading=view.d.firstElementChild;
     if(heading)heading.style.cssText='font-size:clamp(19px,4vw,23px);line-height:1.25;margin:0 0 12px';
+    appendFiscalGuide(view.d);
     const note=node('div');
     note.style.cssText='padding:11px 13px;background:#fef3c7;color:#713f12;border:1px solid #fde68a;border-radius:10px;margin:12px 0 18px;font-size:13px;line-height:1.5';
     note.textContent='ALTA DE COMERCIO · Podés guardar un borrador o enviar la solicitud de configuración para tu negocio. Esto NO habilita la emisión. ARCA y la numeración se verificarán después con el titular.';
@@ -790,6 +799,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       if(generation!==installation){setupOpen=false;return;}
       if(capability?.configuration_enabled!==true){try{await offlineSetup(true,false,true);}finally{setupOpen=false;}return;}
       const view=dialog('Configuración · Facturación electrónica');view.d.className+=' vf-setup';
+      appendFiscalGuide(view.d);
       view.d.addEventListener('close',()=>{setupOpen=false;},{once:true});
       view.d.append(node('p','Completá los datos fiscales del comercio y los datos para el comprobante. Después verificá tus permisos con ARCA. Guardar datos no habilita ni emite facturas.'));
       const state=node('p','Consultando estado fiscal…');state.dataset.state='pending';state.setAttribute('role','status');view.d.append(state);
