@@ -1,0 +1,48 @@
+{
+  "synthetic_only": true,
+  "hosted_requests": 0,
+  "results": [
+    {
+      "width": 390,
+      "condition": "MONOTRIBUTO",
+      "fields_identical": true,
+      "historical_request_unchanged": true,
+      "identical_resubmit_writes": 0
+    },
+    {
+      "width": 390,
+      "condition": "RI",
+      "fields_identical": true,
+      "historical_request_unchanged": true,
+      "identical_resubmit_writes": 0
+    },
+    {
+      "width": 390,
+      "condition": "EXENTO",
+      "fields_identical": true,
+      "historical_request_unchanged": true,
+      "identical_resubmit_writes": 0
+    },
+    {
+      "width": 1280,
+      "condition": "MONOTRIBUTO",
+      "fields_identical": true,
+      "historical_request_unchanged": true,
+      "identical_resubmit_writes": 0
+    },
+    {
+      "width": 1280,
+      "condition": "RI",
+      "fields_identical": true,
+      "historical_request_unchanged": true,
+      "identical_resubmit_writes": 0
+    },
+    {
+      "width": 1280,
+      "condition": "EXENTO",
+      "fields_identical": true,
+      "historical_request_unchanged": true,
+      "identical_resubmit_writes": 0
+    }
+  ]
+}
