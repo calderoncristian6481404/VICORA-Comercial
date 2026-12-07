@@ -2059,7 +2059,7 @@ tbody tr[hidden]{display:none!important}
       </button>
 
       <!-- VICORA · Manual de usuario (PDF) -->
-      <a class="menu-item" href="./VICORA_Comercial_Manual_Completo_Con_Celular.pdf" target="_blank" rel="noopener noreferrer" title="Abrir manual de usuario en PDF" style="text-decoration:none">
+      <a class="menu-item" href="./VICORA_Comercial_Manual_Completo_Con_Celular.pdf?v=20261207" target="_blank" rel="noopener noreferrer" title="Abrir manual de usuario en PDF" style="text-decoration:none">
         <span class="menu-icon">📘</span>
         <span>Manual de usuario</span>
       </a>
@@ -2892,7 +2892,7 @@ iniciar();
 (function(){
  'use strict';
  // CAMBIAR SOLO AQUÍ al publicar una versión nueva.
- const VERSION={numero:'1.0.0',fecha:'14/10/2026',cambios:'Se incorporó el control de versiones de VICORA Comercial.'};
+ const VERSION={numero:'1.0.0',fecha:'07/12/2026',cambios:'Manual de usuario actualizado y guía de habilitación de facturación electrónica disponible.'};
  const CLAVE='vicora_comercial_version_vista';
  window.VICORA_VERSION=Object.freeze({...VERSION});
  function crearVersion(){
@@ -3273,5 +3273,30 @@ function vicoraMostrarTutoriales(boton) {
     '<p class="page-subtitle">Aprendé a utilizar VICORA Comercial paso a paso.</p>' +
     '<div class="vi-tutorial-grid">' + tarjetas + '</div>';
 }
+</script>
+<!-- VICORA · Acceso a documentación fiscal; independiente del cliente de emisión -->
+<style>
+.vicora-fiscal-guide{margin:12px 0 16px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:10px;background:#eff6ff;color:#1e3a8a}
+.vicora-fiscal-guide p{margin:6px 0 10px;font-size:13px;line-height:1.5}
+.vicora-fiscal-guide a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;padding:8px 14px;border-radius:8px;background:#1958ad!important;color:#fff!important;text-decoration:none;font-weight:700;font-size:13px;max-width:100%;white-space:normal}
+</style>
+<script id="vicoraFiscalGuideAccess">
+(function(){
+ 'use strict';
+ const titles=new Set(['Facturación electrónica · Alta de comercio','Facturación electrónica · Solicitud y datos guardados','Facturación electrónica · Configuración fiscal','Configuración · Facturación electrónica']);
+ function attachGuide(d){
+  if(!(d instanceof HTMLDialogElement)||!d.classList.contains('vf-dialog')||d.querySelector('.vicora-fiscal-guide'))return;
+  const heading=d.firstElementChild;
+  if(!heading||heading.tagName!=='H2'||!titles.has(heading.textContent.trim()))return;
+  const card=document.createElement('section');card.className='vicora-fiscal-guide';
+  const title=document.createElement('strong');title.textContent='Antes de comenzar';
+  const help=document.createElement('p');help.textContent='Consultá la guía paso a paso para registrar tu comercio y autorizar a VICORA en ARCA.';
+  const link=document.createElement('a');link.textContent='Ver guía de facturación electrónica (PDF)';link.href='./VICORA_Guia_Facturacion_Electronica_Definitiva.pdf';link.target='_blank';link.rel='noopener noreferrer';
+  card.append(title,help,link);heading.after(card);
+ }
+ const observer=new MutationObserver(records=>{for(const record of records)for(const added of record.addedNodes)attachGuide(added);});
+ observer.observe(document.body,{childList:true});
+ for(const dialog of document.querySelectorAll('dialog.vf-dialog'))attachGuide(dialog);
+})();
 </script>
 </body></html>
