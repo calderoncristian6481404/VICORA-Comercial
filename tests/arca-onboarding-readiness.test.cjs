@@ -133,7 +133,7 @@ test('failed membership checks cannot save any onboarding details',async()=>{
  s.db.from=table=>{actions.push(table);return {select:()=>({eq:()=>({limit:async()=>({data:[{id_negocio:'NEG-4',rol:'VENDEDOR',estado:'ACTIVO'}],error:null})})})}};
  await s.browser.vicoraArcaInstalar({db:s.db,role:'ADMINISTRADOR'});s.button.onclick();
  await button(s.events.dialogs[0],'Guardar borrador').onclick();
- assert.deepEqual(actions,['usuarios']);assert.ok(text(s.events.dialogs[0]).includes('No se pudo guardar'));
+ assert.deepEqual(actions,['usuarios']);assert.ok(text(s.events.dialogs[0]).includes('No se pudo confirmar el guardado'));
 });
 
 test('authenticated membership precedes capability lookup; unavailable capabilities never enable fiscal UI',async()=>{

@@ -386,8 +386,9 @@ function grossIncomeEditor(container,field){
   function load(value){original=String(value||'');dirty=false;stored.value=original;mode.value='';number.value='';reason.value='';let m;
     if((m=/^Inscripto: (.+)$/i.exec(original))){mode.value='INSCRIPTO';number.value=m[1];}
     else if((m=/^Exento(?:[: ]+(.+))?$/i.exec(original))){mode.value='EXENTO';reason.value=m[1]||'';}
+    else if(original==='Pendiente de asesoramiento'){mode.value='ASESORAMIENTO';}
     update();}
-  function value(){if(!dirty&&original)return original;if(mode.value==='ASESORAMIENTO')return null;if(mode.value==='INSCRIPTO')return number.value.trim()?'Inscripto: '+number.value.trim():null;if(mode.value==='EXENTO')return reason.value.trim()?'Exento: '+reason.value.trim():'Exento';return stored.value.trim()?stored.value:null;}
+  function value(){if(!dirty&&original)return original;if(mode.value==='ASESORAMIENTO')return 'Pendiente de asesoramiento';if(mode.value==='INSCRIPTO')return number.value.trim()?'Inscripto: '+number.value.trim():null;if(mode.value==='EXENTO')return reason.value.trim()?'Exento: '+reason.value.trim():'Exento';return stored.value.trim()?stored.value:null;}
   load('');return {load,value,pending:()=>mode.value==='ASESORAMIENTO'};
 }
 function delegatedRepresentation(container){
@@ -566,7 +567,7 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       if(generation!==installation||(unverified&&(!fallbackLoaded||fallbackProtected)))return;
       const v=values(),errors=[];
       if(submit){
-        if(!/^[0-9]{11}$/.test(v.cuit_emisor||''))errors.push('CUIT de 11 dígitos');
+        if(!/^[0-9]{11}$/.test(v.cuit_emisor||'')||(root.vicoraFiscalOnboarding&&!root.vicoraFiscalOnboarding.validCuit(v.cuit_emisor)))errors.push('CUIT de 11 dígitos con dígito verificador válido');
         if(!['MONOTRIBUTO','RI','EXENTO'].includes(v.condicion_iva))errors.push('condición IVA');
         if(!Number.isInteger(v.punto_venta)||v.punto_venta<1||v.punto_venta>99998)errors.push('punto WSFE');
         if(v.representacion!=='DELEGADA')errors.push('revisión de representación autorizada');
@@ -583,13 +584,13 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       try{
         const id=await member();
         const payload={...v,id_negocio:id,estado:submit?'SOLICITADA':'BORRADOR'};
-        const {data,error}=await db.from('vicora_arca_solicitudes_comercio')
-          .upsert(payload,{onConflict:'id_negocio'})
-          .select('estado,solicitada_en,actualizada_en').single();
+        const {data,error}=root.vicoraFiscalOnboarding
+          ? await root.vicoraFiscalOnboarding.persistRequest({db,business:id,values:v,submit})
+          : await db.from('vicora_arca_solicitudes_comercio').upsert(payload,{onConflict:'id_negocio'}).select('estado,solicitada_en,actualizada_en').single();
         if(error||!data||generation!==installation)throw new Error('REQUEST_NOT_SAVED');
         renderStatus(data);
-      }catch(_){
-        message.textContent='No se pudo guardar la solicitud. Revisá tu sesión o suscripción; si persiste, contactá a soporte VICORA.';
+      }catch(e){
+        message.textContent=e?.message==='SUBMITTED_REQUEST_CANNOT_BECOME_DRAFT'?'La solicitud ya fue enviada. Para corregirla, revisá los datos y enviá la solicitud actualizada; guardar borrador no cambia su estado.':'No se pudo confirmar el guardado. Cargá la solicitud antes de reintentar y revisá tu sesión o suscripción.';
         message.style.color='#991b1b';
       }finally{button.disabled=false;syncFallback();}
     }
@@ -609,7 +610,9 @@ root.vicoraArcaInstalar=async function({db,createAuthClient,role}){
       }catch(_){message.textContent='No se pudo copiar automáticamente. Podés copiar el listado del apartado 3.';}
     };
     view.close.style.cssText='min-height:42px;padding:10px 13px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;cursor:pointer';
-    actions.append(view.close);view.d.append(message,actions);syncFallback();view.d.showModal();if(loadExisting)return load.onclick();
+    actions.append(view.close);view.d.append(message,actions);
+    root.vicoraFiscalOnboarding?.attach({view,primary,invoice,requirements,fields:{issuer,condition,point,vatDefault},values,save,submit,load,actions,message,consentRow,db,member,loadExisting,canEdit:()=>!unverified||(fallbackLoaded&&!fallbackProtected)});
+    syncFallback();view.d.showModal();if(loadExisting)return load.onclick();
   }
   if(config?.showSetup===true && button && role==='ADMINISTRADOR'){
     button.hidden=false;
