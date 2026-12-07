@@ -5,7 +5,7 @@ index.html publicados coincidían con main0f3a0784 antes de desarrollar; evidenc
 sanitizada en el PR fiscal coordinado. No se volvió a medir una emisión real.
 
 1. Revisar los PR Comercial29, ADMIN2 y fiscal61 y sus CI. Aprobar por separado
-   el SQL nuevo, sus dos límites estrechos de Auth/lock y sus permisos SELECT/RLS.
+   el SQL nuevo, sus tres límites estrechos de Auth/lectura/lock y sus permisos SELECT/RLS.
 2. Inspeccionar catálogos reales/autorizados y respaldar ACL/DDL con el procedimiento
    existente. No ejecutar migraciones anteriores ni modificar el motor optimizado.
    La candidata SQL y su reversión están únicamente en el repositorio privado.
@@ -30,3 +30,12 @@ No hay instalación de Contabo en esta entrega: el trabajador gestionado, el
 certificado, la custodia, R100 y el respaldo existentes se reutilizan. Su presencia
 en código no acredita que sus tareas automáticas estén activas en el servidor;
 esa aceptación privada debe confirmarse antes del alta real de otro comercio.
+
+Revisión final del07/12: la publicación requiere primero aceptar los RPC SQL con
+sesiones reales. No publicar las interfaces por tolerar un estado NO VERIFICADO.
+El alcance de backend de este alta es SQL, no desplegar el árbol del motor PR60.
+No copiar plantillas Nginx históricas: preservar la corrección productiva de
+/v1/fiscal/complete y la configuración efectiva existente sin reload/reinstalación.
+El procedimiento privado coordinado está en PR61, ONBOARDING_FISCAL/
+PUBLICACION_COORDINADA_20261207.md. Respaldo recuperable y aceptación del trabajador
+global son requisitos previos, no se acreditan por su sola presencia en código.
