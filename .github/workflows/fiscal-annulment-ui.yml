@@ -3,7 +3,7 @@ on:
   push:
     branches: [fix/anulacion-fiscal-20261208]
   pull_request:
-    paths: [ventas.js, tests/fiscal-annulment-ui.cjs, .github/workflows/fiscal-annulment-ui.yml]
+    paths: [ventas.js, arca.js, index.html, tests/fiscal-annulment-ui.cjs, .github/workflows/fiscal-annulment-ui.yml]
 permissions:
   contents: read
 jobs:
@@ -12,4 +12,4 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: node --check ventas.js && node tests/fiscal-annulment-ui.cjs
+      - run: node --check ventas.js && node --check arca.js && node tests/fiscal-annulment-ui.cjs
