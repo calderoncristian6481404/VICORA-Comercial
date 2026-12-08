@@ -1,8 +1,8 @@
 {
-  "version": "20261208-cantidad-ventas-v4",
+  "version": "20261208-impresion-a4-80-v1",
   "files": {
-    "arca.js": "e79168ff9ea9db949094e61f1d4d00d9161106dcf2ea57dab1db791b5d184975",
-    "ventas.js": "85665b13a43a4916b36ed37493e10b8254681a59aeadcbfce55645db0f07dee8",
+    "arca.js": "3bcd1359fb643ddc32fc137ba88ce2492133677316ac20595270965884eb23c1",
+    "ventas.js": "aac37e4b2b23a1ca1201240e34a69fc18ff2a9072af3c2578d395ddb96411e11",
     "fiscal-onboarding.js": "5bb8cd2c1bc0e02077673bda158e1d2bd0fd51a70b9f155e90b8984e2a224743"
   }
 }
