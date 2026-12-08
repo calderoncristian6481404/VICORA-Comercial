@@ -330,7 +330,7 @@ async function venAbrirAnulacion(v){if(vicoraBloquearEdicion())return;
       $('venOrigenAnulacionWrap').style.display=mostrar&&$('venMedioDevolucion').value==='EFECTIVO'?'block':'none';
     };
     $('venCancelarAnulacion').onclick=()=>venDetalle(v.id_venta);
-    $('venAnulacionFiscal').onclick=async()=>{const b=$('venAnulacionFiscal');if(!b||b.disabled)return;if(typeof window.vicoraArcaConsultarEstado!=='function')return venToast('Consulta fiscal no disponible','No confirmes una anulación fiscal sin comprobar su nota de crédito.','advertencia');b.disabled=true;try{await window.vicoraArcaConsultarEstado({saleRef:v.id_venta});}catch(_){venToast('Consulta fiscal no disponible','No reenvíes comprobantes. Consultá nuevamente o contactá a soporte.','advertencia');}finally{if(b.isConnected)b.disabled=false;}};
+    $('venAnulacionFiscal').onclick=async()=>{const b=$('venAnulacionFiscal'),business=perfil?.id_negocio;if(!b||b.disabled)return;if(typeof window.vicoraArcaConsultarEstado!=='function')return venToast('Consulta fiscal no disponible','No confirmes una anulación fiscal sin comprobar su nota de crédito.','advertencia');b.disabled=true;try{await window.vicoraArcaConsultarEstado({saleRef:v.id_venta},{annulment:{reason:($('venMotivo')?.value||'').trim(),onVerified:async()=>{if(!b.isConnected||$('venAnulacionFiscal')!==b||perfil?.id_negocio!==business){venToast('Nota de crédito verificada','Volvé a abrir la venta para completar sólo la anulación comercial.','info');return;}await venEjecutarAnulacion(v.id_venta,cobrado);}}});}catch(_){venToast('Consulta fiscal no disponible','No reenvíes comprobantes. Consultá nuevamente o contactá a soporte.','advertencia');}finally{if(b.isConnected)b.disabled=false;}};
     $('venDevolver').onchange=actualizar;
     $('venMedioDevolucion').onchange=actualizar;
     $('venConfirmarAnulacion').onclick=()=>venEjecutarAnulacion(v.id_venta,cobrado);
@@ -360,7 +360,7 @@ async function venEjecutarAnulacion(id,cobrado){if(vicoraBloquearEdicion())retur
     if(!data?.ok)throw new Error('La base de datos no confirmó la anulación.');
     venCerrar();await venCargar();
     venToast('Venta anulada',`${id} · Reintegrado: ${venDinero(data.importe_devuelto)} · Pendiente: ${venDinero(data.devolucion_pendiente)}`,'exito');
-  }catch(e){if(venError(e).includes('VICORA_FISCAL_CREDIT_REQUIRED'))venToast('Anulación fiscal pendiente','Consultá la factura y su nota de crédito total. La venta, el stock y los reintegros no se modificaron.','advertencia');else venToast('No se pudo anular',venError(e),'error');}
+  }catch(e){if(venError(e).includes('VICORA_FISCAL_CREDIT_REQUIRED')){venToast('Anulación fiscal pendiente','Consultá la factura y su nota de crédito total. La venta, el stock y los reintegros no se modificaron.','advertencia');$('venAnulacionFiscal')?.click();}else venToast('No se pudo anular',venError(e),'error');}
   finally{if(boton?.isConnected){boton.disabled=false;boton.textContent='Confirmar anulación';}}
 }
 
