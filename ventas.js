@@ -227,9 +227,15 @@ const modal=$('venModal');modal.innerHTML=`<div class="ven-modal"><div class="ve
 // ============================================================
 // Preferencias por negocio y navegador. No son configuración remota ni selección de dispositivo.
 function venClaveImpresion(){return 'vicora_impresion_v2_'+String(perfil?.id_negocio||'sin_negocio');}
+function venNormalizarPapel(papel){return papel==='A4'?'A4':'80';}
 function venPreferenciasImpresion(){
   const base={papel:'80'};
-  try{const dato=JSON.parse(localStorage.getItem(venClaveImpresion())||'{}');return {papel:['80','58','A4'].includes(dato.papel)?dato.papel:'80'};}
+  try{
+    const clave=venClaveImpresion();const dato=JSON.parse(localStorage.getItem(clave)||'{}');
+    const papel=venNormalizarPapel(dato?.papel);
+    if(dato?.papel==='58'){try{localStorage.setItem(clave,JSON.stringify({papel}));}catch(_){}}
+    return {papel};
+  }
   catch(e){return base;}
 }
 function venConfigImpresion(){
@@ -239,14 +245,14 @@ function venConfigImpresion(){
     <h2>Configuración de impresión</h2>
     <p class="ven-info">Elegí el papel para este negocio en este navegador. La impresora USB o Bluetooth debe estar instalada en el sistema operativo. La selección de impresora se realiza al imprimir.</p>
     <label class="ven-label" for="venPapel">Tamaño del comprobante</label>
-    <select id="venPapel" class="ven-select"><option value="80">Ticket térmico 80 mm</option><option value="58">Ticket térmico 58 mm</option><option value="A4">Hoja A4</option></select>
+    <select id="venPapel" class="ven-select"><option value="80">Ticket térmico 80 mm</option><option value="A4">Hoja A4</option></select>
     <label class="ven-label" style="margin-top:15px"><input type="checkbox" id="venAvisoCaja"> Avisar cuando la caja esté cerrada (este comercio en este navegador)</label><p class="ven-muted" style="margin-top:15px">La reimpresión está disponible desde el detalle de cualquier venta. En el diálogo del navegador, seleccioná el papel y la impresora correcta; el navegador no permite fijarlos automáticamente.</p>
     <div class="ven-modal-foot"><button class="vi-client-btn alt" id="venConfigCancelar">Cancelar</button><button class="vi-client-btn" id="venConfigGuardar">Guardar preferencias</button></div>
   </div></div>`;
   $('venPapel').value=conf.papel;$('venAvisoCaja').checked=venAvisoCajaActivo();
   $('venConfigCancelar').onclick=venCerrar;
   $('venConfigGuardar').onclick=()=>{
-    try{localStorage.setItem(venAvisoCajaKey(),String($('venAvisoCaja').checked));localStorage.setItem(venClaveImpresion(),JSON.stringify({papel:$('venPapel').value}));venCerrar();venToast('Impresión configurada','Preferencias guardadas en este navegador.','exito');}
+    try{localStorage.setItem(venAvisoCajaKey(),String($('venAvisoCaja').checked));localStorage.setItem(venClaveImpresion(),JSON.stringify({papel:venNormalizarPapel($('venPapel').value)}));venCerrar();venToast('Impresión configurada','Preferencias guardadas en este navegador.','exito');}
     catch(e){venToast('No se pudo guardar',venError(e),'error');}
   };
 }
@@ -255,9 +261,9 @@ function venImprimir80(v,det,cob,reservedWindow=undefined){
   const w=reservedWindow===undefined?window.open('','_blank'):reservedWindow;
   if(!w){venToast('Impresión bloqueada','Permití ventanas emergentes para imprimir.','advertencia');return;}
   const papel=conf.papel;
-  const ancho=papel==='58'?58:papel==='80'?80:210;
-  const area=papel==='58'?50:papel==='80'?72:190;
-  const pagina=papel==='A4'?'A4':'80'===papel?'80mm 200mm':'58mm 200mm';
+  const ancho=papel==='A4'?210:80;
+  const area=papel==='A4'?190:72;
+  const pagina=papel==='A4'?'A4':'80mm 200mm';
   const detalle=(det||[]).map(p=>{
     return `<tr><td colspan="2" class="nombre">${esc(p.nombre_producto||p.id_producto)}</td></tr><tr><td>${esc(venNumero(p.cantidad))} x ${esc(venDinero(p.precio_unitario))}</td><td class="derecha">${esc(venDinero(p.subtotal))}</td></tr>`;
   }).join('');
