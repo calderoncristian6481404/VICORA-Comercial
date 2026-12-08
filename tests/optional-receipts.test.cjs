@@ -84,3 +84,14 @@ test('receipt colors override the global important theme and use a fresh asset v
 
 
 test('detalle: una entrada fiscal, consulta primero y conserva las acciones comerciales',()=>{const source=fs.readFileSync(require.resolve('../ventas.js'),'utf8');const detail=source.slice(source.indexOf('<div class="ven-modal-foot ven-detalle-actions">'));const footer=detail.slice(0,detail.indexOf('</div>'));assert.match(footer,/id="venEmitirFiscal">Factura electrónica/);assert.doesNotMatch(footer,/venEmitirImprimirFiscal|venEstadoFiscal/);for(const id of ['venImprimir','venDevolucionParcial','venAnular','venCerrarDetalle'])assert.ok(footer.includes('id="'+id+'"'));assert.ok(detail.includes('vicoraArcaConsultarEstado({saleRef:v.id_venta},{onIssue:token=>venEmitirFiscalDesdeVenta(v.id_venta,true,token)})'));});
+
+// Quantity arrows use an integer grid; manually entered fractions retain the existing validation.
+test('sales quantity step is one; manual fractional entry and stock checks are unchanged',()=>{
+ const {ctx,elements}=screen(false);const input={dataset:{venQty:'P1'},value:'2'};
+ elements.venCarrito={querySelectorAll:s=>s==='[data-ven-qty]'?[input]:[]};
+ vm.runInContext("ventasUI.carrito=[{id:'P1',nombre:'Producto',stock:5,cantidad:1,precio:3000}]",ctx);
+ ctx.venCarritoPintar();assert.match(elements.venCarrito.innerHTML,/min="0" max="5" step="1" value="1" data-ven-qty/);
+ input.onchange();assert.equal(ctx.venSubtotal(),6000);
+ input.value='0.375';input.onchange();assert.equal(ctx.venSubtotal(),1125);
+ for(const invalid of ['0','-1','6']){input.value=invalid;input.onchange();assert.equal(ctx.venSubtotal(),1125);}
+});
