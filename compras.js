@@ -91,7 +91,8 @@ function compraFiltrarProductos(elegir=false){
  select.value='';precio.value='';cantidad.value='';
  if(!q){estado.textContent='Escaneá el código o elegí un producto de la lista.';return;}
  const exactos=productos.filter(p=>String(p.codigo??'').trim().toLowerCase()===q.toLowerCase());
- const candidato=elegir?(exactos.length===1?exactos[0]:exactos.length===0&&productos.length===1?productos[0]:null):null;
+ const nombresExactos=productos.filter(p=>compraNormalizarBusqueda(p.nombre)===compraNormalizarBusqueda(q));
+ const candidato=elegir?(exactos.length===1?exactos[0]:exactos.length===0&&nombresExactos.length===1?nombresExactos[0]:null):null;
  if(candidato){
   select.value=candidato.id_producto;compraPrecioSugerido();
   estado.textContent='Producto encontrado: '+candidato.nombre+'. Ingresá la cantidad.';
@@ -101,7 +102,7 @@ function compraFiltrarProductos(elegir=false){
  }else if(exactos.length>1){
   estado.textContent='Hay varios productos con el mismo código. Elegí el correcto en la lista.';
  }else{
-  estado.textContent=productos.length+' coincidencia(s). Elegí un producto'+(productos.length===1?' o presioná Enter':'')+'.';
+  estado.textContent=productos.length+' coincidencia(s). Elegí un producto de la lista.';
  }
 }
 function compraPrecioSugerido(){const f=$('compraAgregarForm');if(!f)return;const p=compraProducto(f.elements.namedItem('id_producto').value);f.elements.namedItem('precio_compra').value=p&&p.estado==='ACTIVO'?Number(p.precio_compra||0).toFixed(2):'';}
