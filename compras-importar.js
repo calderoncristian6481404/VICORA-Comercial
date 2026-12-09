@@ -8,9 +8,9 @@ function viCompraHeader(v){
 }
 function viCompraReadCSV(text){
  for(const d of [';',',','\t']){
-  try{const rows=viImportCSV(text,d);const h=rows[0]?.map(viCompraHeader)||[];if(['codigo','cantidad','precio_compra'].every(k=>h.includes(k)))return rows;}catch(e){if(d==='\t')throw e;}
+  try{const rows=viImportCSV(text,d);const h=rows[0]?.map(viCompraHeader)||[];if(['cantidad','precio_compra'].every(k=>h.includes(k))&&(h.includes('codigo')||h.includes('nombre')))return rows;}catch(e){if(d==='\t')throw e;}
  }
- throw Error('No se reconocieron las columnas código, cantidad y precio_compra.');
+ throw Error('Se requieren cantidad, precio_compra y al menos una columna de identificación: código o nombre.');
 }
 function viCompraCents(q,p){
  const mills=BigInt(Math.round(q*1000)),cents=BigInt(Math.round(p*100));
@@ -18,11 +18,12 @@ function viCompraCents(q,p){
 }
 function viCompraValidate(rows,catalog,existing){
  if(!rows.length||rows.length>VI_COMPRA_IMPORT_MAX+1)throw Error('Usá hasta 1.000 renglones por archivo.');
- const h=rows[0].map(viCompraHeader),required=['codigo','cantidad','precio_compra'];
- if(!required.every(k=>h.includes(k)))throw Error('Faltan columnas: código, cantidad o precio_compra.');
- if(required.some(k=>h.filter(x=>x===k).length!==1))throw Error('Hay columnas obligatorias repetidas.');
- const codes=new Map();
- for(const p of catalog){const k=String(p.codigo??'').trim().toLowerCase();if(!k)continue;const ps=codes.get(k)||[];ps.push(p);codes.set(k,ps);}
+ const h=rows[0].map(viCompraHeader),required=['cantidad','precio_compra'];
+ if(!required.every(k=>h.includes(k))||!['codigo','nombre'].some(k=>h.includes(k)))throw Error('Faltan columnas: cantidad, precio_compra o identificación por código/nombre.');
+ if([...required,'codigo','nombre'].some(k=>h.filter(x=>x===k).length>1))throw Error('Hay columnas repetidas.');
+ const codes=new Map(),names=new Map();
+ const add=(map,key,p)=>{if(!key)return;const list=map.get(key)||[];list.push(p);map.set(key,list);};
+ for(const p of catalog){add(codes,String(p.codigo??'').trim().toLowerCase(),p);add(names,viImportNorm(p.nombre),p);}
  const present=new Set(existing.map(l=>l.id_producto)),seen=new Set(),entries=[];
  let total=existing.reduce((sum,l)=>sum+viCompraCents(Number(l.cantidad),Number(l.precio_compra)),0n);
  for(let i=1;i<rows.length;i++){
@@ -30,14 +31,18 @@ function viCompraValidate(rows,catalog,existing){
   const get=k=>r[h.indexOf(k)]??'',raw=get('codigo'),code=String(raw).trim();
   const e={fila:i+1,codigo:code.slice(0,250),nombre:String(get('nombre')).slice(0,250),error:'',data:null};
   try{
-   if(typeof raw==='object'||!code||code.length>250||/[\u0000-\u001f]/.test(code)||typeof raw==='number'&&(!Number.isSafeInteger(raw)||raw<0||String(raw).length>15))throw Error('Código inválido. Usá código como texto.');
-   const ps=codes.get(code.toLowerCase())||[];
-   if(!ps.length)throw Error('No existe en Productos. Registralo primero.');
-   if(ps.length!==1)throw Error('Código ambiguo en el catálogo.');
+   if(typeof raw==='object'||code.length>250||/[\u0000-\u001f]/.test(code)||typeof raw==='number'&&(!Number.isSafeInteger(raw)||raw<0||String(raw).length>15))throw Error('Código inválido. Usá código como texto.');
+   const rawName=get('nombre'),name=String(rawName).trim();
+   if(typeof rawName==='object'||name.length>250||/[\u0000-\u001f]/.test(name))throw Error('Nombre inválido.');
+   if(!code&&!name)throw Error('Ingresá el código o el nombre exacto del producto.');
+   // Un código informado siempre manda: nunca usar el nombre como alternativa a un código incorrecto.
+   const ps=(code?codes.get(code.toLowerCase()):names.get(viImportNorm(name)))||[];
+   if(!ps.length)throw Error('No existe en Productos. Registralo primero o revisá '+(code?'el código.':'el nombre exacto.'));
+   if(ps.length!==1)throw Error(code?'Código ambiguo en el catálogo.':'Nombre ambiguo: hay varios productos con ese nombre. Indicá el código.');
    const p=ps[0];e.nombre=p.nombre;
    if(p.estado!=='ACTIVO')throw Error('Producto inactivo.');
    if(present.has(p.id_producto))throw Error('Ya está en este borrador. Revisá el detalle antes de importar.');
-   if(seen.has(p.id_producto))throw Error('Código repetido en el archivo. Unificá las cantidades.');
+   if(seen.has(p.id_producto))throw Error('Producto repetido en el archivo. Unificá las cantidades.');
    const rq=get('cantidad'),rp=get('precio_compra');
    if(typeof rq==='object'||typeof rp==='object'||String(rq).trim()===''||String(rp).trim()==='')throw Error('Cantidad y precio obligatorios, sin fórmulas.');
    const q=viImportNumber(rq,3),price=viImportNumber(rp,2);
@@ -72,7 +77,7 @@ function viCompraImportOpen(){
  const c=compraSeleccionada,el=$('compraAgregarContenedor');
  if(!el||!c||c.estado!=='BORRADOR'||c.id_negocio!==perfil.id_negocio)return;
  viCompraImportState=null;
- el.innerHTML='<section style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3>Importar productos de la compra desde Excel</h3><p class="vi-muted">Usá códigos existentes y activos. Hasta 1.000 renglones, XLSX o CSV, máximo 8 MB. Si falta un producto, registralo primero en Productos (stock inicial 0 si la mercadería ingresará con esta compra). Los códigos repetidos deben unificarse; no se agregan productos ya presentes en este borrador.</p><p class="vi-muted">La columna nombre es opcional. El código identifica el producto. Indicá cantidad y costo unitario sin fórmulas. El stock solo cambia al confirmar la compra.</p><button type="button" class="vi-client-btn alt" id="viCompraTemplate">Descargar plantilla Excel</button><label style="display:block;margin:12px 0">Archivo <input id="viCompraFile" type="file" accept=".xlsx,.csv"></label><p id="viCompraStatus" role="status">Seleccioná un archivo para revisar.</p><div id="viCompraPreview" style="max-height:300px;overflow:auto"></div><div class="vi-prov-footer"><button type="button" class="vi-client-btn alt" id="viCompraCancel">Cancelar</button><button type="button" class="vi-client-btn" id="viCompraSave" disabled>Agregar al borrador</button></div></section>';
+ el.innerHTML='<section style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3>Importar productos de la compra desde Excel</h3><p class="vi-muted">Usá productos existentes y activos, identificados por código o nombre exacto. Hasta 1.000 renglones, XLSX o CSV, máximo 8 MB. Si falta un producto, registralo primero en Productos (stock inicial 0 si la mercadería ingresará con esta compra). Los productos repetidos deben unificarse; no se agregan productos ya presentes en este borrador.</p><p class="vi-muted">Si informás el código, se buscará por código. Si está vacío, se buscará por nombre exacto (sin distinguir tildes ni mayúsculas). Si hay más de una coincidencia, se rechazará la fila. Indicá cantidad y costo unitario sin fórmulas. El stock solo cambia al confirmar la compra.</p><button type="button" class="vi-client-btn alt" id="viCompraTemplate">Descargar plantilla Excel</button><label style="display:block;margin:12px 0">Archivo <input id="viCompraFile" type="file" accept=".xlsx,.csv"></label><p id="viCompraStatus" role="status">Seleccioná un archivo para revisar.</p><div id="viCompraPreview" style="max-height:300px;overflow:auto"></div><div class="vi-prov-footer"><button type="button" class="vi-client-btn alt" id="viCompraCancel">Cancelar</button><button type="button" class="vi-client-btn" id="viCompraSave" disabled>Agregar al borrador</button></div></section>';
  $('viCompraTemplate').onclick=viCompraTemplate;
  $('viCompraCancel').onclick=()=>{viCompraImportState=null;el.innerHTML='';};
  $('viCompraFile').onchange=viCompraImportLoad;
