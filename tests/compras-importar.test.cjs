@@ -55,3 +55,36 @@ test('Nombre sin código no permite repetir un producto ya agregado al borrador'
  const c=ctx(),rows=[['nombre','cantidad','precio_compra'],['CAFE',1,1]];
  assert.match(c.viCompraValidate(rows,catalog,[{id_producto:'P1',cantidad:1,precio_compra:1}])[0].error,/borrador/);
 });
+
+
+test('Plan de compras mixto: ofrece alta de productos nuevos con y sin código, sin alterar los existentes',()=>{
+ const c=ctx(),rows=[['codigo','nombre','cantidad','precio_compra'],['001','',2,100],['004','Mate',5,300],['','Pan',2,150]];
+ const plan=c.viCompraPlan(rows,catalog,[]);
+ assert.ok(plan.entries.every(e=>!e.error));assert.deepEqual(Array.from(plan.pending,p=>p.nombre),['Mate','Pan']);
+ const payload=c.viCompraBuildProducts(plan.pending,{3:{precio_venta:'400',categoria:'Almacén',unidad_medida:'Unidad'},4:{precio_venta:'200',unidad_medida:'Unidad'}},catalog,['Unidad'],[]);
+ assert.equal(payload.length,2);assert.ok(payload.every(p=>p.stock===0&&p.estado==='ACTIVO'));assert.equal(payload[0].precio_compra,300);assert.equal(payload[0].precio_venta,400);assert.equal(payload[1].codigo,'');
+ const fresh=[...catalog,{...payload[0],id_producto:'P4'},{...payload[1],id_producto:'P5'}];
+ const checked=c.viCompraValidate(rows,fresh,[]);assert.ok(checked.every(e=>!e.error));assert.deepEqual(Array.from(checked,e=>e.data.id_producto),['P1','P4','P5']);
+});
+test('Alta desde compras: rechaza códigos conflictivos, nombres ambiguos, inactivos, duplicados y cantidades inválidas',()=>{
+ const c=ctx(),h=['codigo','nombre','cantidad','precio_compra'];
+ for(const r of [[['999','Café',1,1]],[['003','Azúcar',1,1]],[['999','',1,1]],[['004','Mate',0,1]],[['004','Mate',1,1],['004','Mate',1,1]],[['004','Mate',1,1],['005','Mate',1,1]],[['','Mate',1,1],['','MATE',1,1]]]){
+  const p=c.viCompraPlan([h,...r],catalog,[]);assert.ok(p.entries.some(e=>e.error),JSON.stringify(r));
+ }
+ const ambiguous=c.viCompraPlan([h,['','Café',1,1]],[...catalog,{id_producto:'P4',codigo:'004',nombre:'Cafe',estado:'ACTIVO'}],[]);
+ assert.equal(ambiguous.pending.length,0);assert.match(ambiguous.entries[0].error,/ambiguo/);
+});
+test('Alta exige precio de venta explícito, valida IVA y conserva stock cero',()=>{
+ const c=ctx(),p=[{fila:2,codigo:'004',nombre:'Mate',precio_compra:300}];
+ assert.throws(()=>c.viCompraBuildProducts(p,{2:{precio_venta:''}},catalog,['Unidad'],[]),/precio de venta/);
+ assert.throws(()=>c.viCompraBuildProducts(p,{2:{precio_venta:'-1'}},catalog,['Unidad'],[]),/Número inválido/);
+ assert.throws(()=>c.viCompraBuildProducts(p,{2:{precio_venta:'400',iva_fiscal:'5'}},catalog,['Unidad'],[]),/IVA no permitido/);
+ assert.equal(c.viCompraBuildProducts(p,{2:{precio_venta:'400',iva_fiscal:'5'}},catalog,['Unidad'],['5'])[0].iva_fiscal,'5');
+ assert.equal(c.viCompraBuildProducts(p,{2:{precio_venta:'0'}},catalog,['Unidad'],[])[0].stock,0);
+});
+test('No agrega al borrador si aún hay altas pendientes y no registra en modo consulta',async()=>{
+ let writes=0;const c=ctx({$:()=>({}),vicoraBloquearEdicion:()=>false,db:{from(){writes++;throw Error('no debe guardar')}}});
+ vm.runInContext("viCompraImportState={busy:false,pending:[{fila:2}],entries:[{error:''}]}",c);
+ await c.viCompraImportSave();assert.equal(writes,0);
+ c.vicoraBloquearEdicion=()=>true;await c.viCompraRegisterMissing();assert.equal(writes,0);
+});
