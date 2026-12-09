@@ -14,13 +14,22 @@ function hoy(){
   const a=Object.fromEntries(parts.map(p=>[p.type,p.value]));
   return a.year+'-'+a.month+'-'+a.day;
 }
-function vigente(s){
-  if(!s || typeof s!=='object')return false;
+function estadoVigencia(s){
+  if(!s || typeof s!=='object')return 'NO_VERIFICADA';
   const estado=String(s.estado||'').trim().toUpperCase();
-  if(!['ACTIVA','PRUEBA'].includes(estado))return false;
+  if(!estado)return 'NO_VERIFICADA';
+  if(estado==='VENCIDA')return 'VENCIDA';
+  if(!['ACTIVA','PRUEBA'].includes(estado))return 'NO_HABILITADA';
   const campo=estado==='PRUEBA'?s.fecha_fin_prueba:s.proximo_vencimiento;
   const fecha=String(campo||'').slice(0,10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(fecha)&&fecha>=hoy();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha))return 'NO_VERIFICADA';
+  return fecha>=hoy()?'VIGENTE':'VENCIDA';
+}
+function vigente(s){return estadoVigencia(s)==='VIGENTE';}
+function mensajeEstado(estado){
+  if(estado==='VENCIDA')return {titulo:'Suscripción vencida',detalle:'Podés ver tus registros y renovar desde Mi suscripción.',ayuda:'Solo lectura: renová tu suscripción para operar.'};
+  if(estado==='NO_HABILITADA')return {titulo:'Suscripción no habilitada',detalle:'Consultá el estado de tu cuenta desde Mi suscripción.',ayuda:'Solo lectura: consultá el estado de tu cuenta.'};
+  return {titulo:'No se pudo verificar la suscripción',detalle:'Las operaciones están bloqueadas temporalmente por seguridad. Actualizá la página o volvé a ingresar. Esto no significa que tu suscripción haya vencido.',ayuda:'Verificación pendiente: actualizá la página o volvé a ingresar.'};
 }
 function renovacion(root){
   return !!(root&&root.querySelector('.vi-sub-head, .vi-transfer-card'));
@@ -40,17 +49,21 @@ function consultaPermitida(control){
 function actualizar(){
   const root=document.getElementById('contenidoPrincipal');
   if(!root||typeof perfil==='undefined'||!perfil)return;
-  const sinVigencia=!vigente(suscripcion);
-  const bloquear=sinVigencia&&!renovacion(root);
+  const estado=estadoVigencia(suscripcion);
+  const mensaje=mensajeEstado(estado);
+  const bloquear=estado!=='VIGENTE'&&!renovacion(root);
   document.body.classList.toggle('vicora-modo-consulta',bloquear);
   const existente=root.querySelector('#vicoraAvisoSoloConsulta');
   if(bloquear&&!existente){
     const aviso=document.createElement('section');
     aviso.id='vicoraAvisoSoloConsulta';
     aviso.setAttribute('role','status');
-    aviso.textContent='🔒 Suscripción vencida: modo solo consulta. Podés ver el historial, los detalles, los reportes y tus comprobantes. Para volver a registrar operaciones, renová desde Mi suscripción.';
+    aviso.textContent='🔒 '+mensaje.titulo+': modo solo consulta. '+mensaje.detalle;
     aviso.style.cssText='padding:13px 16px;margin:0 0 16px;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;border-radius:12px;font-size:13px;font-weight:700;line-height:1.5';
     root.insertBefore(aviso,root.firstChild);
+  }else if(bloquear&&existente){
+    const texto='🔒 '+mensaje.titulo+': modo solo consulta. '+mensaje.detalle;
+    if(existente.textContent!==texto)existente.textContent=texto;
   }else if(!bloquear&&existente)existente.remove();
   for(const control of root.querySelectorAll('button,input[type="submit"],input[type="button"]')){
     if(!bloquear){
@@ -64,17 +77,21 @@ function actualizar(){
     }else if(!consultaPermitida(control)&&!control.disabled){
       control.dataset.vicoraSoloLecturaBloqueado='1';
       if(control.hasAttribute('title'))control.dataset.vicoraSoloLecturaTituloAnterior=control.getAttribute('title');
-      control.setAttribute('title','Solo lectura: renová tu suscripción para operar.');
+      control.setAttribute('title',mensaje.ayuda);
       control.disabled=true;
+    }else if(bloquear&&control.dataset.vicoraSoloLecturaBloqueado==='1'){
+      control.setAttribute('title',mensaje.ayuda);
     }
   }
 }
-function fijar(s){suscripcion=s||null;actualizar();}
+function fijar(s){++revision;suscripcion=s||null;actualizar();}
 function bloquearEdicion(){
-  if(vigente(suscripcion))return false;
+  const estado=estadoVigencia(suscripcion);
+  if(estado==='VIGENTE')return false;
+  const mensaje=mensajeEstado(estado);
   if(typeof notificarVicora==='function')notificarVicora(
-    'Suscripción vencida',
-    'Tu cuenta está en modo consulta. Podés ver tus registros y renovar desde Mi suscripción.',
+    mensaje.titulo,
+    mensaje.detalle,
     'advertencia'
   );
   return true;
@@ -82,12 +99,13 @@ function bloquearEdicion(){
 async function refrescar(){
   if(typeof db==='undefined'||!db||typeof perfil==='undefined'||!perfil?.id_negocio)return;
   const ticket=++revision;
+  const idNegocio=perfil.id_negocio;
   try{
     const {data,error}=await db.from('suscripciones')
       .select('id_negocio,id_sistema,estado,fecha_fin_prueba,proximo_vencimiento')
-      .eq('id_negocio',perfil.id_negocio).eq('id_sistema','SIS-000001').maybeSingle();
+      .eq('id_negocio',idNegocio).eq('id_sistema','SIS-000001').maybeSingle();
     if(ticket!==revision)return;
-    suscripcion=(!error&&data&&data.id_negocio===perfil.id_negocio&&data.id_sistema==='SIS-000001')?data:null;
+    suscripcion=(!error&&data&&perfil?.id_negocio===idNegocio&&data.id_negocio===idNegocio&&data.id_sistema==='SIS-000001')?data:null;
   }catch(e){if(ticket===revision)suscripcion=null;}
   if(ticket===revision)actualizar();
 }

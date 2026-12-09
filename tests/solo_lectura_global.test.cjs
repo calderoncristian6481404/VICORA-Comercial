@@ -78,7 +78,7 @@ test('Todos los módulos cargan sintaxis válida',()=>{
  }
 });
 test('La interfaz tiene protecciones de mutación en todos los módulos operativos',()=>{
- assert.match(page,/solo_lectura\.js\?v=20261112-modo-consulta-v1/);
+ assert.match(page,/solo_lectura\.js\?v=20261209-verificacion-v2/);
  assert.match(page,/vicoraSoloLecturaInicio\(suscripciones\[0\]\)/);
  assert.match(page,/vicoraSoloLecturaRefrescar\(\)/);
  for(const [file,names] of Object.entries(modules)){
@@ -128,4 +128,30 @@ test('La pantalla Mi suscripción siempre habilita enviar comprobante y renovar'
  s.api.vicoraSoloLecturaFijar({estado:'ACTIVA',proximo_vencimiento:fecha(-1)});
  assert.equal(s.estado.bloqueo,false);
  assert.ok(s.acciones.every(x=>!x.disabled));
+});
+
+test('Sin datos no significa vencimiento: bloqueo preventivo y recuperación con lectura válida',async()=>{
+ const s=escena();
+ const vigente={estado:'PRUEBA',fecha_fin_prueba:fecha(2)};
+ s.api.vicoraSoloLecturaInicio(vigente);
+ assert.equal(s.estado.bloqueo,false);
+ await s.api.vicoraSoloLecturaRefrescar();
+ assert.equal(s.estado.bloqueo,true);
+ assert.match(s.estado.aviso.textContent,/No se pudo verificar la suscripción/);
+ assert.doesNotMatch(s.estado.aviso.textContent,/Suscripción vencida:/);
+ assert.equal(s.api.vicoraBloquearEdicion(),true);
+ s.api.vicoraSoloLecturaFijar({estado:'PRUEBA',fecha_fin_prueba:fecha(-1)});
+ assert.match(s.estado.aviso.textContent,/Suscripción vencida:/);
+ s.api.vicoraSoloLecturaFijar(vigente);
+ assert.equal(s.estado.bloqueo,false);
+ assert.equal(s.estado.aviso,null);
+ assert.equal(s.api.vicoraBloquearEdicion(),false);
+});
+test('Una fecha faltante o una suspensión no se presentan como vencimiento',()=>{
+ const s=escena();
+ s.api.vicoraSoloLecturaInicio({estado:'ACTIVA'});
+ assert.match(s.estado.aviso.textContent,/No se pudo verificar/);
+ s.api.vicoraSoloLecturaFijar({estado:'SUSPENDIDA',proximo_vencimiento:fecha(2)});
+ assert.match(s.estado.aviso.textContent,/Suscripción no habilitada/);
+ assert.equal(s.api.vicoraBloquearEdicion(),true);
 });
