@@ -1,0 +1,222 @@
+/* VICORA: importación local de catálogos. Sin dependencias externas. */
+'use strict';
+const VI_IMPORT_HEADERS=['codigo','nombre','descripcion','categoria','marca','unidad_medida','unidad','precio_compra','precio_venta','stock','stock_minimo'];
+const VI_IMPORT_MAX=5000;
+const VI_IMPORT_BYTES=8*1024*1024;
+let viImportState=null;
+function viImportNorm(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();}
+function viImportHeader(v){
+ const k=viImportNorm(v).replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+ return ({codigo_de_barras:'codigo',codigo_comercial:'codigo',producto:'nombre',nombre_del_producto:'nombre',presentacion:'unidad',precio_de_compra:'precio_compra',precio_de_venta:'precio_venta',precio_venta_final:'precio_venta',stock_inicial:'stock',unidad_de_medida:'unidad_medida',stock_minimo:'stock_minimo'})[k]||k;
+}
+function viImportCSV(text,delim){
+ const out=[];let row=[],v='',q=false,closed=false;
+ text=String(text).replace(/^\uFEFF/,'');
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(q){if(c==='"'){if(text[i+1]==='"'){v+='"';i++;}else{q=false;closed=true;}}else v+=c;continue;}
+  if(c===delim||c==='\n'||c==='\r'){
+   row.push(v);v='';closed=false;
+   if(c!==delim){if(c==='\r'&&text[i+1]==='\n')i++;out.push(row);row=[];if(out.length>VI_IMPORT_MAX+1)throw Error('Máximo 5.000 filas por archivo.');}
+   if(row.length>50)throw Error('Demasiadas columnas.');
+  }else if(c==='"'&&!v&&!closed)q=true;
+  else{if(closed||c==='"')throw Error('CSV con comillas incorrectas.');v+=c;}
+ }
+ if(q)throw Error('CSV con comillas sin cerrar.');
+ if(row.length||v||closed){row.push(v);out.push(row);}
+ if(out.length>VI_IMPORT_MAX+1)throw Error('Máximo 5.000 filas por archivo.');
+ return out;
+}
+function viImportReadCSV(text){
+ for(const d of [';',',','\t']){
+  try{const rows=viImportCSV(text,d);if(rows[0]?.map(viImportHeader).includes('nombre')&&rows[0].length>1)return rows;}catch(e){if(d==='\t')throw e;}
+ }
+ throw Error('No se reconoció el encabezado del CSV. Usá la plantilla de VICORA.');
+}
+function viImportNumber(value,scale){
+ const s=String(value??'').trim().replace(',','.');
+ if(!s)return 0;
+ if(!/^\d+(?:\.\d+)?$/.test(s))throw Error('Número inválido: '+s.slice(0,40));
+ const [ent,dec='']=s.split('.');
+ if(ent.replace(/^0+/,'').length>14-scale||dec.length>scale)throw Error('Número fuera de rango o con demasiados decimales.');
+ const n=Number(s);if(!Number.isFinite(n)||n<0)throw Error('Número inválido.');
+ return n;
+}
+function viImportValidate(rows,existing,units){
+ if(!rows.length)throw Error('El archivo está vacío.');
+ const headers=rows[0].map(viImportHeader);
+ if(!headers.includes('nombre'))throw Error('Falta la columna nombre.');
+ const used=headers.filter(x=>VI_IMPORT_HEADERS.includes(x));
+ if(new Set(used).size!==used.length)throw Error('Hay columnas repetidas.');
+ if(rows.length>VI_IMPORT_MAX+1)throw Error('Máximo 5.000 filas por archivo.');
+ const codes=new Set(existing.map(p=>String(p.codigo??'').trim().toLowerCase()).filter(Boolean));
+ const names=new Set(existing.filter(p=>!String(p.codigo??'').trim()).map(p=>viImportNorm(p.nombre)));
+ const entries=[];
+ for(let i=1;i<rows.length;i++){
+  const r=rows[i];if(!r.some(x=>String(x??'').trim()))continue;
+  const get=k=>r[headers.indexOf(k)]??'';
+  const data={};let error='';
+  try{
+   for(const k of ['codigo','nombre','descripcion','categoria','marca','unidad_medida','unidad']){
+    const raw=get(k);if(typeof raw==='object')throw Error('No se admiten fórmulas ni valores especiales.');
+    if(k==='codigo'&&typeof raw==='number'&&(!Number.isSafeInteger(raw)||raw<0||String(raw).length>15))throw Error('Código numérico no seguro; guardalo como texto.');
+    const s=String(raw).trim();if(s.length>250||/[\u0000-\u001f]/.test(s))throw Error('Texto inválido o demasiado largo en '+k+'.');
+    data[k]=s;
+   }
+   if(!data.nombre)throw Error('Nombre obligatorio.');
+   data.unidad_medida=units.find(u=>viImportNorm(u)===viImportNorm(data.unidad_medida||'Unidad'));
+   if(!data.unidad_medida)throw Error('Unidad de medida no reconocida.');
+   for(const k of ['precio_compra','precio_venta','stock','stock_minimo'])data[k]=viImportNumber(get(k),k.startsWith('precio')?2:3);
+   const code=data.codigo.toLowerCase(),name=viImportNorm(data.nombre);
+   if(code?codes.has(code):names.has(name))throw Error(code?'Código repetido en el archivo o catálogo.':'Nombre repetido sin código.');
+   if(code)codes.add(code);else names.add(name);
+  }catch(e){error=String(e.message||e);}
+  entries.push({fila:i+1,data,error,nombre:String(get('nombre')??'').slice(0,250),codigo:String(get('codigo')??'').slice(0,250)});
+ }
+ if(!entries.length)throw Error('No hay productos para importar.');
+ return entries;
+}
+/* ZIP XLSX limitado: directorio central, sin rutas externas, sin macros,
+   con límites de tamaño y descompresión nativa. No evalúa fórmulas. */
+const viImportDecode=new TextDecoder('utf-8',{fatal:true});
+function viImportZip(buffer){
+ const b=new Uint8Array(buffer),v=new DataView(buffer);
+ if(b.length<22||b.length>VI_IMPORT_BYTES)throw Error('Archivo XLSX inválido o demasiado grande.');
+ let end=-1;
+ for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--)if(v.getUint32(i,true)===0x06054b50&&i+22+v.getUint16(i+20,true)===b.length){end=i;break;}
+ if(end<0||v.getUint16(end+4,true)||v.getUint16(end+6,true))throw Error('ZIP XLSX no compatible.');
+ const count=v.getUint16(end+10,true),size=v.getUint32(end+12,true),offset=v.getUint32(end+16,true);
+ if(count>300||offset+size>end)throw Error('Archivo XLSX demasiado complejo.');
+ const files=new Map();let p=offset,total=0;
+ for(let i=0;i<count;i++){
+  if(p+46>offset+size||v.getUint32(p,true)!==0x02014b50)throw Error('Directorio XLSX inválido.');
+  const flags=v.getUint16(p+8,true),method=v.getUint16(p+10,true),packed=v.getUint32(p+20,true),raw=v.getUint32(p+24,true),n=v.getUint16(p+28,true),extra=v.getUint16(p+30,true),comment=v.getUint16(p+32,true),local=v.getUint32(p+42,true);
+  if(p+46+n+extra+comment>offset+size||flags&1||![0,8].includes(method)||raw>16*1024*1024)throw Error('Archivo XLSX no compatible.');
+  const name=viImportDecode.decode(b.subarray(p+46,p+46+n));
+  if(files.has(name)||name.includes('..')||name.startsWith('/')||name.includes('\\'))throw Error('Ruta XLSX inválida.');
+  total+=raw;if(total>32*1024*1024)throw Error('Archivo XLSX demasiado grande al descomprimir.');
+  if(local+30>offset||v.getUint32(local,true)!==0x04034b50||v.getUint16(local+8,true)!==method)throw Error('Entrada XLSX inválida.');
+  const start=local+30+v.getUint16(local+26,true)+v.getUint16(local+28,true);
+  if(start+packed>offset)throw Error('Entrada XLSX fuera de límites.');
+  files.set(name,{start,packed,raw,method});p+=46+n+extra+comment;
+ }
+ return async name=>{
+  const f=files.get(name);if(!f)throw Error('Falta una parte del archivo XLSX: '+name);
+  let bytes=b.subarray(f.start,f.start+f.packed);
+  if(f.method===8){
+   if(typeof DecompressionStream==='undefined')throw Error('Este navegador no admite XLSX. Usá Chrome actualizado o CSV.');
+   const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+   const chunks=[];let total=0;
+   try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>f.raw||total>16*1024*1024)throw Error('XLSX excede el tamaño declarado.');chunks.push(value);}}
+   finally{await reader.cancel().catch(()=>{});}
+   bytes=new Uint8Array(total);let pos=0;for(const chunk of chunks){bytes.set(chunk,pos);pos+=chunk.length;}
+  }
+  if(bytes.length!==f.raw)throw Error('Tamaño XLSX inválido.');
+  return viImportDecode.decode(bytes);
+ };
+}
+function viImportXML(text){
+ if(/<!DOCTYPE|<!ENTITY/i.test(text))throw Error('XML no compatible.');
+ const doc=new DOMParser().parseFromString(text,'application/xml');
+ if(doc.getElementsByTagName('parsererror').length)throw Error('XML de Excel inválido.');
+ return doc;
+}
+function viImportTags(node,name){return Array.from(node.getElementsByTagNameNS('*',name));}
+function viImportText(node){return viImportTags(node,'t').map(t=>t.textContent).join('');}
+async function viImportXLSX(buffer){
+ const get=viImportZip(buffer);
+ const wb=viImportXML(await get('xl/workbook.xml'));
+ const sheet=viImportTags(wb,'sheet')[0];if(!sheet)throw Error('No hay hojas en el archivo.');
+ const relId=sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')||sheet.getAttribute('r:id');
+ const rels=viImportXML(await get('xl/_rels/workbook.xml.rels'));
+ const rel=viImportTags(rels,'Relationship').find(r=>r.getAttribute('Id')===relId);
+ if(!rel||rel.getAttribute('TargetMode')==='External')throw Error('Hoja XLSX no compatible.');
+ const target=rel.getAttribute('Target')||'';
+ const path=target.startsWith('/')?target.slice(1):'xl/'+target;
+ if(!/^xl\/worksheets\/[^/]+\.xml$/.test(path))throw Error('Ruta de hoja no compatible.');
+ let shared=[];
+ const sr=viImportTags(rels,'Relationship').find(r=>(r.getAttribute('Type')||'').endsWith('/sharedStrings'));
+ if(sr){const t=sr.getAttribute('Target')||'';if(sr.getAttribute('TargetMode')==='External'||!['sharedStrings.xml','/xl/sharedStrings.xml'].includes(t))throw Error('Cadenas XLSX no compatibles.');shared=viImportTags(viImportXML(await get('xl/sharedStrings.xml')),'si').map(viImportText);}
+ const doc=viImportXML(await get(path)),rows=[];
+ for(const row of viImportTags(doc,'row')){
+  const rn=Number(row.getAttribute('r'));if(!Number.isInteger(rn)||rn<1||rn>VI_IMPORT_MAX+1)throw Error('Máximo 5.000 filas de productos.');
+  if(rows[rn-1])throw Error('Fila XLSX duplicada.');
+  const values=[];
+  for(const cell of viImportTags(row,'c')){
+   const ref=/^([A-Z]+)(\d+)$/.exec(cell.getAttribute('r')||'');
+   if(!ref||Number(ref[2])!==rn)throw Error('Celda XLSX inválida.');
+   let col=0;for(const ch of ref[1])col=col*26+ch.charCodeAt(0)-64;
+   const t=cell.getAttribute('t'),v=viImportTags(cell,'v')[0]?.textContent??'';
+   const formula=viImportTags(cell,'f').length>0;
+   if(!v&&!formula&&t!=='inlineStr')continue;
+   if(col>50)throw Error('Máximo 50 columnas en el archivo.');
+   if(formula){values[col-1]={formula:true};continue;}
+   if(t==='inlineStr')values[col-1]=viImportText(cell);
+   else if(t==='s'){const n=Number(v);if(!Number.isInteger(n)||n<0||n>=shared.length)throw Error('Texto XLSX inválido.');values[col-1]=shared[n];}
+   else if(t==='str')values[col-1]=v;
+   else if(t==='n'||!t){const n=Number(v);values[col-1]=Number.isFinite(n)?n:{invalid:true};}
+   else values[col-1]={invalid:true};
+  }
+  rows[rn-1]=Array.from(values,x=>x??'');
+ }
+ return Array.from(rows,x=>x||[]);
+}
+/* Plantilla CSV compatible con Excel. El lector también acepta .xlsx. */
+function viImportTemplate(){
+ const text='\uFEFF'+VI_IMPORT_HEADERS.join(';')+'\r\n';
+ const url=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='VICORA_Plantilla_Productos.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function viImportOpen(){
+ if(vicoraBloquearEdicion())return;
+ const m=$('productosModal');if(!m)return;
+ viImportState=null;
+ m.innerHTML='<div class="vi-client-overlay"><div class="vi-client-dialog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-label="Importar productos"><h2>Importar productos desde Excel</h2><p>Solo productos nuevos. No se modifican productos existentes. Acepta Excel (.xlsx) y CSV, hasta 5.000 filas y 8 MB. La primera hoja debe tener los encabezados de la plantilla.</p><p style="font-size:13px;margin:10px 0">Guardá los códigos de barras como texto para conservar los ceros iniciales. Los precios de venta son finales (IVA incluido si corresponde). El IVA específico se configura luego desde Editar producto.</p><button type="button" class="vi-client-btn alt" id="viImportTemplate">Descargar plantilla para Excel (CSV)</button><label style="display:block;margin:15px 0">Archivo de productos <input id="viImportFile" type="file" accept=".xlsx,.csv"></label><p id="viImportStatus" role="status">Seleccioná un archivo para revisar antes de guardar.</p><div id="viImportPreview" style="max-height:310px;overflow:auto"></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="viImportClose">Cerrar</button><button type="button" class="vi-client-btn" id="viImportConfirm" disabled>Confirmar importación</button></div></div></div>';
+ $('viImportTemplate').onclick=viImportTemplate;
+ $('viImportClose').onclick=cerrarProductoModal;
+ $('viImportFile').onchange=viImportLoad;
+ $('viImportConfirm').onclick=viImportSave;
+}
+async function viImportLoad(){
+ const fileEl=$('viImportFile'),file=fileEl?.files?.[0],status=$('viImportStatus'),preview=$('viImportPreview'),btn=$('viImportConfirm');
+ if(!file||!status||!btn)return;
+ viImportState=null;btn.disabled=true;preview.innerHTML='';status.textContent='Validando archivo...';fileEl.disabled=true;
+ const biz=perfil.id_negocio;
+ try{
+  if(file.size>VI_IMPORT_BYTES)throw Error('El archivo supera 8 MB.');
+  const rows=/\.xlsx$/i.test(file.name)?await viImportXLSX(await file.arrayBuffer()):/\.csv$/i.test(file.name)?viImportReadCSV(await file.text()):(()=>{throw Error('Usá un archivo .xlsx o .csv.');})();
+  await vicoraExigirSuscripcionVigente();
+  const catalog=await obtenerProductosDB();
+  if(!status.isConnected||perfil.id_negocio!==biz)return;
+  const entries=viImportValidate(rows,catalog,PRODUCTOS_UNIDADES),valid=entries.filter(x=>!x.error),bad=entries.length-valid.length;
+  viImportState={rows,entries,biz,busy:false};
+  status.textContent=valid.length+' válidos · '+bad+' con errores. '+(bad?'Corregí el archivo antes de importar.':'Revisá los datos y confirmá.');
+  preview.innerHTML='<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Nombre</th><th>Compra</th><th>Venta</th><th>Stock</th><th>Estado</th></tr></thead><tbody>'+entries.slice(0,100).map(e=>'<tr><td>'+e.fila+'</td><td>'+esc(e.codigo)+'</td><td>'+esc(e.nombre)+'</td><td>'+esc(e.data.precio_compra??'—')+'</td><td>'+esc(e.data.precio_venta??'—')+'</td><td>'+esc(e.data.stock??'—')+'</td><td>'+esc(e.error||'Válido')+'</td></tr>').join('')+'</tbody></table>'+(entries.length>100?'<p>Primeras 100 filas. Se validaron todas las filas del archivo.</p>':'');
+  btn.disabled=bad>0||!valid.length;
+ }catch(e){if(status.isConnected)status.textContent='No se pudo revisar: '+String(e.message||e);}
+ finally{if(fileEl.isConnected)fileEl.disabled=false;}
+}
+async function viImportSave(){
+ const s=viImportState,btn=$('viImportConfirm'),status=$('viImportStatus'),file=$('viImportFile'),close=$('viImportClose');
+ if(!s||s.busy||!btn||s.entries.some(e=>e.error)||vicoraBloquearEdicion())return;
+ s.busy=true;btn.disabled=true;file.disabled=true;close.disabled=true;
+ let attempted=false;
+ try{
+  if(!await confirmarVicora('Confirmar importación','¿Registrar '+s.entries.length+' productos nuevos con sus precios y stock inicial? No se cambiarán productos existentes.'))return;
+  if(perfil.id_negocio!==s.biz||!status.isConnected)throw Error('La sesión cambió.');
+  await vicoraExigirSuscripcionVigente();
+  const catalog=await obtenerProductosDB();
+  const entries=viImportValidate(s.rows,catalog,PRODUCTOS_UNIDADES);
+  if(entries.some(e=>e.error)||entries.length!==s.entries.length)throw Error('El catálogo cambió. Volvé a cargar el archivo.');
+  if(perfil.id_negocio!==s.biz||!status.isConnected)throw Error('La sesión cambió.');
+  const payload=entries.map(e=>({...e.data,id_negocio:s.biz,estado:'ACTIVO'}));
+  status.textContent='Guardando '+payload.length+' productos...';
+  attempted=true;
+  const {error}=await db.from('productos').insert(payload);
+  if(error)throw error;
+  viImportState=null;status.textContent='Importación completada: '+payload.length+' productos registrados.';
+  file.value='';$('viImportPreview').innerHTML='';await recargarProductos();
+  notificarVicora('Importación completada',payload.length+' productos registrados.','exito');
+ }catch(e){viImportState=null;status.textContent=(attempted?'No se pudo confirmar el resultado. Actualizá el catálogo antes de reintentar. ':'No se importaron productos. ')+String(e.message||e);}
+ finally{s.busy=false;if(btn.isConnected){file.disabled=false;close.disabled=false;btn.disabled=viImportState!==s;}}
+}
