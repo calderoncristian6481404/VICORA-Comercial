@@ -33,3 +33,25 @@ test('No guarda con filas inválidas ni sesión de solo lectura',async()=>{
  vm.runInContext("viCompraImportState={busy:false,entries:[{error:'duplicado'}]}",c);await c.viCompraImportSave();assert.equal(writes,0);
  c.vicoraBloquearEdicion=()=>true;vm.runInContext("viCompraImportState={busy:false,entries:[{error:''}]}",c);await c.viCompraImportSave();assert.equal(writes,0);
 });
+
+test('Compra mixta: códigos presentes y vacíos, nombres exactos con tildes y mayúsculas',()=>{
+ const c=ctx(),rows=[['codigo','nombre','cantidad','precio_compra'],['001','',2,10],['',' YERBA ',3,20],['','Pan casero',1,100]];
+ const es=c.viCompraValidate(rows,[...catalog,{id_producto:'P4',codigo:'',nombre:'Pan casero',estado:'ACTIVO'}],[]);
+ assert.ok(es.every(e=>!e.error));assert.deepEqual(Array.from(es,e=>e.data.id_producto),['P1','P2','P4']);
+ const only=c.viCompraReadCSV('Nombre;Cantidad;Costo unitario\nCAFE;2;10');
+ assert.equal(c.viCompraValidate(only,catalog,[])[0].data.id_producto,'P1');
+});
+test('Sin código: rechaza nombres parciales, inexistentes, ambiguos, vacíos o inactivos',()=>{
+ const c=ctx(),rows=[['codigo','nombre','cantidad','precio_compra'],['','Caf',1,1],['','Desconocido',1,1],['','Café',1,1],['','',1,1],['','Azúcar',1,1]];
+ const es=c.viCompraValidate(rows,[...catalog,{id_producto:'P5',codigo:'005',nombre:'Cafe',estado:'INACTIVO'}],[]);
+ assert.ok(es.every(e=>e.error));assert.match(es[2].error,/Nombre ambiguo/);assert.match(es[3].error,/código o el nombre/);assert.match(es[4].error,/inactivo/);
+});
+test('Código informado tiene prioridad; no recurre al nombre si el código no existe',()=>{
+ const c=ctx(),rows=[['codigo','nombre','cantidad','precio_compra'],['999','Café',1,1],['002','Café',1,1],['','Yerba',1,1]];
+ const es=c.viCompraValidate(rows,catalog,[]);
+ assert.match(es[0].error,/No existe/);assert.equal(es[1].data.id_producto,'P2');assert.match(es[2].error,/repetido/);
+});
+test('Nombre sin código no permite repetir un producto ya agregado al borrador',()=>{
+ const c=ctx(),rows=[['nombre','cantidad','precio_compra'],['CAFE',1,1]];
+ assert.match(c.viCompraValidate(rows,catalog,[{id_producto:'P1',cantidad:1,precio_compra:1}])[0].error,/borrador/);
+});
