@@ -88,3 +88,31 @@ test('No agrega al borrador si aún hay altas pendientes y no registra en modo c
  await c.viCompraImportSave();assert.equal(writes,0);
  c.vicoraBloquearEdicion=()=>true;await c.viCompraRegisterMissing();assert.equal(writes,0);
 });
+
+
+function missingHarness(fail=false){
+ const rows=[['codigo','nombre','cantidad','precio_compra'],['001','',2,100],['004','Mate',5,300]];
+ const old=[...catalog],fresh=[...catalog,{id_producto:'P4',id_negocio:'B',codigo:'004',nombre:'Mate',estado:'ACTIVO'}];
+ let writes=[],reads=0,rendered=null;
+ const status={isConnected:true,textContent:''},register={isConnected:true,disabled:false},save={isConnected:true,disabled:true};
+ const controls=[register,save];
+ const fieldset={dataset:{nuevoFila:'3'},querySelectorAll:()=>[{dataset:{campo:'precio_venta'},value:'400'},{dataset:{campo:'unidad_medida'},value:'Unidad'},{dataset:{campo:'categoria'},value:'Almacén'}]};
+ const elems={viCompraStatus:status,comprasModal:{querySelectorAll:()=>controls},viCompraNew:{querySelectorAll:()=>[fieldset]},viCompraRegister:register,viCompraSave:save};
+ const c=ctx({$:id=>elems[id],perfil:{id_negocio:'B'},compraSeleccionada:{id_compra:'C'},vicoraBloquearEdicion:()=>false,confirmarVicora:async()=>true,vicoraExigirSuscripcionVigente:async()=>{},PRODUCTOS_UNIDADES:['Unidad'],VICORA_IVA_PRODUCTOS:[['5','21%']],testRows:rows,testCatalog:old,testSnapshot:async()=>({catalog:++reads===1?old:fresh,lines:[]}),testRender:s=>{rendered=s;},db:{from(table){return {insert(payload){writes.push({table,payload});return {select:async()=>fail?{error:Error('respuesta incierta')}:{data:[fresh[3]],error:null}};}};}}});
+ vm.runInContext("viCompraSnapshot=testSnapshot;viCompraFiscalRI=async()=>false;viCompraRender=testRender;viCompraImportState={rows:testRows,...viCompraPlan(testRows,testCatalog,[]),ri:false,biz:'B',id:'C',busy:false};",c);
+ return {c,writes,status,register,save,rendered:()=>rendered};
+}
+test('Alta masiva desde compras: inserta catálogo una sola vez, verifica identidad y deja detalle sin confirmar',async()=>{
+ const h=missingHarness();await h.c.viCompraRegisterMissing();
+ assert.equal(h.writes.length,1);assert.equal(h.writes[0].table,'productos');assert.equal(h.writes[0].payload.length,1);
+ const p=h.writes[0].payload[0];assert.equal(p.id_negocio,'B');assert.equal(p.stock,0);assert.equal(p.precio_compra,300);assert.equal(p.precio_venta,400);
+ const r=h.rendered();assert.ok(r);assert.equal(r.pending.length,0);assert.deepEqual(Array.from(r.entries,e=>e.data.id_producto),['P1','P4']);
+ assert.match(h.status.textContent,/Agregar al borrador/);
+ await h.c.viCompraRegisterMissing();assert.equal(h.writes.length,1);
+});
+test('Resultado incierto del alta exige recargar y nunca reintenta ni agrega detalle automáticamente',async()=>{
+ const h=missingHarness(true);await h.c.viCompraRegisterMissing();
+ assert.equal(h.writes.length,1);assert.equal(h.rendered(),null);assert.match(h.status.textContent,/Volvé a cargar/);
+ assert.equal(h.register.disabled,true);assert.equal(h.save.disabled,true);
+ await h.c.viCompraRegisterMissing();await h.c.viCompraImportSave();assert.equal(h.writes.length,1);
+});
