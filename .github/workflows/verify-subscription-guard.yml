@@ -17,6 +17,9 @@ on:
       - 'tests/suscripcion_guard.test.cjs'
       - 'tests/solo_lectura_global.test.cjs'
       - 'tests/compras-lector-barras.test.cjs'
+      - 'productos-importar.js'
+      - 'tests/productos-importar.test.cjs'
+      - 'tests/productos-importar-browser.cjs'
       - '.github/workflows/verify-subscription-guard.yml'
   pull_request:
     branches: [main]
@@ -24,6 +27,9 @@ on:
       - 'compras.js'
       - 'index.html'
       - 'tests/compras-lector-barras.test.cjs'
+      - 'productos-importar.js'
+      - 'tests/productos-importar.test.cjs'
+      - 'tests/productos-importar-browser.cjs'
       - '.github/workflows/verify-subscription-guard.yml'
   workflow_dispatch:
 permissions:
@@ -39,8 +45,10 @@ jobs:
       - name: Verify syntax of all operational scripts
         shell: bash
         run: |
-          for script in solo_lectura ventas compras proveedores pagos cobros caja gastos presupuestos; do
+          for script in solo_lectura ventas compras proveedores pagos cobros caja gastos presupuestos productos-importar; do
             node --check "${script}.js"
           done
       - name: Subscription date, read-only mode and DB security regression (offline)
-        run: node --test tests/suscripcion_guard.test.cjs tests/solo_lectura_global.test.cjs tests/compras-lector-barras.test.cjs
+        run: node --test tests/suscripcion_guard.test.cjs tests/solo_lectura_global.test.cjs tests/compras-lector-barras.test.cjs tests/productos-importar.test.cjs
+      - name: Read XLSX in real browser (offline)
+        run: node tests/productos-importar-browser.cjs
