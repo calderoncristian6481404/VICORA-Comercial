@@ -16,6 +16,14 @@ on:
       - 'DB/MIGRACIONES/20261112_guardia_suscripcion_escrituras.sql'
       - 'tests/suscripcion_guard.test.cjs'
       - 'tests/solo_lectura_global.test.cjs'
+      - 'tests/compras-lector-barras.test.cjs'
+      - '.github/workflows/verify-subscription-guard.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'compras.js'
+      - 'index.html'
+      - 'tests/compras-lector-barras.test.cjs'
       - '.github/workflows/verify-subscription-guard.yml'
   workflow_dispatch:
 permissions:
@@ -35,4 +43,4 @@ jobs:
             node --check "${script}.js"
           done
       - name: Subscription date, read-only mode and DB security regression (offline)
-        run: node --test tests/suscripcion_guard.test.cjs tests/solo_lectura_global.test.cjs
+        run: node --test tests/suscripcion_guard.test.cjs tests/solo_lectura_global.test.cjs tests/compras-lector-barras.test.cjs

@@ -67,10 +67,45 @@ function pintarCompraDetalle(){const c=compraSeleccionada;if(!c)return;const bor
  el.innerHTML=`<div class="vi-prov-overlay"><div class="vi-prov-dialog" style="width:min(950px,100%)" role="dialog" aria-modal="true" aria-label="Detalle de compra"><h2>Compra ${compraEsc(c.id_compra)}</h2><div class="vi-prov-details" style="margin-bottom:18px"><div><small>Proveedor</small><strong>${compraEsc(compraNombreProveedor(c.id_proveedor))}</strong></div><div><small>Fecha</small><strong>${compraFecha(c.fecha_compra)}</strong></div><div><small>Comprobante</small><strong>${compraEsc([c.tipo_comprobante,c.numero_comprobante].filter(Boolean).join(' ')||'—')}</strong></div><div><small>Estado</small><strong>${compraEsc(c.estado)}</strong></div></div><h3 style="margin-bottom:12px">Productos de la compra</h3><div class="vi-client-table-wrap"><table class="vi-client-table" style="min-width:640px"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th>${borrador?'<th>Acción</th>':''}</tr></thead><tbody>${compraLineas.length?compraLineas.map(l=>`<tr><td>${compraEsc(compraProducto(l.id_producto)?.nombre||l.id_producto)}</td><td>${compraEsc(l.cantidad)}</td><td>${compraMoney(l.precio_compra)}</td><td>${compraMoney(Math.round(Number(l.cantidad)*Number(l.precio_compra)*100)/100)}</td>${borrador?`<td><button class="vi-client-btn warn" type="button" data-compra-borrar="${l.numero_linea}" style="padding:7px 10px">Quitar</button></td>`:''}</tr>`).join(''):`<tr><td colspan="${borrador?5:4}" style="text-align:center;color:#64748b">Todavía no hay productos.</td></tr>`}</tbody></table></div><p style="text-align:right;margin-top:15px;font-size:18px"><strong>Total: ${compraMoney(c.estado==='CONFIRMADA'?c.total:total)}</strong></p>${pagoPanel}${borrador?`<div id="compraAgregarContenedor" style="margin-top:18px"></div><p class="vi-muted" style="margin-top:12px">El stock aumenta únicamente cuando confirmás la compra.</p>`:''}<div class="vi-prov-footer"><button class="vi-client-btn alt" type="button" onclick="cerrarCompraModal()">Cerrar</button>${borrador?`<button class="vi-client-btn alt" type="button" onclick="compraMostrarAgregar()">+ Agregar producto</button><button class="vi-client-btn ok" type="button" onclick="confirmarCompraActual()" ${!compraLineas.length?'disabled':''}>Confirmar compra</button>`:''}${c.estado==='CONFIRMADA'?`<button class="vi-client-btn warn" type="button" onclick="compraAbrirAnulacion()">Anular compra</button>`:''}</div></div></div>`;
  if(borrador)compraActualizarCamposPago();
 }
-function compraMostrarAgregar(){if(vicoraBloquearEdicion())return;const el=$('compraAgregarContenedor');if(!el)return;const productos=compraProductos.filter(p=>p.estado==='ACTIVO');if(!productos.length){compraAviso('Sin productos','Primero cargá productos activos.','advertencia');return;}
- el.innerHTML=`<form id="compraAgregarForm" onsubmit="agregarLineaCompra(event)" style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3 style="margin-bottom:12px">Agregar producto</h3><div class="vi-prov-fields"><label>Producto *<select name="id_producto" required onchange="compraPrecioSugerido()"><option value="">Seleccionar producto...</option>${productos.map(p=>`<option value="${compraEsc(p.id_producto)}">${compraEsc(p.nombre)}${p.codigo?' · '+compraEsc(p.codigo):''}</option>`).join('')}</select></label><label>Cantidad *<input name="cantidad" type="number" step="0.001" min="0.001" required></label><label>Precio de compra unitario *<input name="precio_compra" type="number" step="0.01" min="0" required></label></div><p id="compraLineaError" class="vi-prov-error" hidden></p><div class="vi-prov-footer"><button class="vi-client-btn" id="compraLineaGuardar" type="submit">Guardar producto</button></div></form>`;
+function compraNormalizarBusqueda(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();}
+function compraCoincidenciasProductos(productos,consulta){
+ const q=compraNormalizarBusqueda(consulta);
+ return productos.filter(p=>p.estado==='ACTIVO'&&(!q||compraNormalizarBusqueda(p.nombre).includes(q)||compraNormalizarBusqueda(p.codigo).includes(q)));
 }
-function compraPrecioSugerido(){const f=$('compraAgregarForm');if(!f)return;const p=compraProducto(f.elements.namedItem('id_producto').value);if(p)f.elements.namedItem('precio_compra').value=Number(p.precio_compra||0).toFixed(2);}
+function compraOpcionesProductos(productos){
+ return '<option value="">Seleccionar producto...</option>'+productos.map(p=>`<option value="${compraEsc(p.id_producto)}">${compraEsc(p.nombre)}${p.codigo?' · '+compraEsc(p.codigo):''}</option>`).join('');
+}
+function compraMostrarAgregar(){if(vicoraBloquearEdicion())return;const el=$('compraAgregarContenedor');if(!el)return;const productos=compraCoincidenciasProductos(compraProductos,'');if(!productos.length){compraAviso('Sin productos','Primero cargá productos activos.','advertencia');return;}
+ el.innerHTML=`<form id="compraAgregarForm" onsubmit="agregarLineaCompra(event)" style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3 style="margin-bottom:12px">Agregar producto</h3><label style="display:block;margin-bottom:8px">Buscar por nombre, código o lector de barras<input id="compraProductoBuscar" type="search" autocomplete="off" placeholder="Escaneá el código o escribí el nombre..." style="display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #cbd5e1;border-radius:8px"></label><p id="compraBusquedaEstado" class="vi-muted" role="status" style="margin:0 0 12px">Escaneá el código y presioná Enter si el lector no lo hace automáticamente.</p><div class="vi-prov-fields"><label>Producto *<select name="id_producto" required onchange="compraPrecioSugerido()">${compraOpcionesProductos(productos)}</select></label><label>Cantidad *<input name="cantidad" type="number" step="0.001" min="0.001" required></label><label>Precio de compra unitario *<input name="precio_compra" type="number" step="0.01" min="0" required></label></div><p id="compraLineaError" class="vi-prov-error" hidden></p><div class="vi-prov-footer"><button class="vi-client-btn" id="compraLineaGuardar" type="submit">Guardar producto</button></div></form>`;
+ const buscar=$('compraProductoBuscar');
+ buscar.addEventListener('input',()=>compraFiltrarProductos());
+ buscar.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();compraFiltrarProductos(true);}});
+ buscar.focus();
+}
+function compraFiltrarProductos(elegir=false){
+ const f=$('compraAgregarForm'),buscar=$('compraProductoBuscar'),estado=$('compraBusquedaEstado');
+ if(!f||!buscar||!estado)return;
+ const select=f.elements.namedItem('id_producto'),precio=f.elements.namedItem('precio_compra'),cantidad=f.elements.namedItem('cantidad');
+ const q=String(buscar.value||'').trim(),productos=compraCoincidenciasProductos(compraProductos,q);
+ select.innerHTML=compraOpcionesProductos(productos);
+ select.value='';precio.value='';cantidad.value='';
+ if(!q){estado.textContent='Escaneá el código o elegí un producto de la lista.';return;}
+ const exactos=productos.filter(p=>String(p.codigo??'').trim().toLowerCase()===q.toLowerCase());
+ const nombresExactos=productos.filter(p=>compraNormalizarBusqueda(p.nombre)===compraNormalizarBusqueda(q));
+ const candidato=elegir?(exactos.length===1?exactos[0]:exactos.length===0&&nombresExactos.length===1?nombresExactos[0]:null):null;
+ if(candidato){
+  select.value=candidato.id_producto;compraPrecioSugerido();
+  estado.textContent='Producto encontrado: '+candidato.nombre+'. Ingresá la cantidad.';
+  cantidad.focus();
+ }else if(!productos.length){
+  estado.textContent='No se encontraron productos activos. Revisá el código o registrá el producto en Productos.';
+ }else if(exactos.length>1){
+  estado.textContent='Hay varios productos con el mismo código. Elegí el correcto en la lista.';
+ }else{
+  estado.textContent=productos.length+' coincidencia(s). Elegí un producto de la lista.';
+ }
+}
+function compraPrecioSugerido(){const f=$('compraAgregarForm');if(!f)return;const p=compraProducto(f.elements.namedItem('id_producto').value);f.elements.namedItem('precio_compra').value=p&&p.estado==='ACTIVO'?Number(p.precio_compra||0).toFixed(2):'';}
 async function agregarLineaCompra(e){e.preventDefault();if(vicoraBloquearEdicion())return;const f=e.currentTarget,btn=$('compraLineaGuardar'),err=$('compraLineaError'),c=compraSeleccionada;if(!c||c.estado!=='BORRADOR')return;btn.disabled=true;err.hidden=true;
  try{await compraAcceso();const id=f.elements.namedItem('id_producto').value,cant=Number(f.elements.namedItem('cantidad').value),precio=Number(f.elements.namedItem('precio_compra').value);
  if(!compraProducto(id)||compraProducto(id).estado!=='ACTIVO')throw new Error('Seleccioná un producto activo.');if(!Number.isFinite(cant)||cant<=0||!Number.isFinite(precio)||precio<0)throw new Error('Revisá la cantidad y el precio.');if(cant>999999999||precio>999999999)throw new Error('Cantidad o precio demasiado grande.');
