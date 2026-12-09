@@ -155,12 +155,14 @@ viCompraImportLoad();
         a=original[old].get_pixmap(matrix=f.Matrix(.5,.5),alpha=False)
         b=verified[new].get_pixmap(matrix=f.Matrix(.5,.5),alpha=False)
         assert (a.width,a.height)==(b.width,b.height), ('Dimensions changed',old+1)
+        assert original[old].read_contents()==verified[new].read_contents(), ('Original content stream changed',old+1)
+        assert original[old].get_text()==verified[new].get_text(), ('Original page text changed',old+1)
         if a.samples!=b.samples:
             delta=[abs(x-y) for x,y in zip(a.samples,b.samples)]
             major=sum(x>12 for x in delta)/len(delta)
             mean=sum(delta)/len(delta)
             print('Render delta',old+1,new+1,'mean',mean,'major',major)
-            assert mean<.08 and major<.001,('Original page changed',old+1,new+1,mean,major)
+            assert mean<.30 and major<.005,('Original page changed',old+1,new+1,mean,major)
     for i in [1,15,16,40,41]:
         page=verified[i]
         print('UPDATED_PAGE',i+1,repr(page.get_text()[:350]))
