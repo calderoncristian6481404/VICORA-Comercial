@@ -44,6 +44,7 @@ function viImportNumber(value,scale){
 }
 function viImportValidate(rows,existing,units){
  if(!rows.length)throw Error('El archivo está vacío.');
+ if(rows[0].some(x=>typeof x==='object'&&x!==null))throw Error('El encabezado no debe contener fórmulas.');
  const headers=rows[0].map(viImportHeader);
  if(!headers.includes('nombre'))throw Error('Falta la columna nombre.');
  const used=headers.filter(x=>VI_IMPORT_HEADERS.includes(x));
@@ -66,7 +67,7 @@ function viImportValidate(rows,existing,units){
    if(!data.nombre)throw Error('Nombre obligatorio.');
    data.unidad_medida=units.find(u=>viImportNorm(u)===viImportNorm(data.unidad_medida||'Unidad'));
    if(!data.unidad_medida)throw Error('Unidad de medida no reconocida.');
-   for(const k of ['precio_compra','precio_venta','stock','stock_minimo'])data[k]=viImportNumber(get(k),k.startsWith('precio')?2:3);
+   for(const k of ['precio_compra','precio_venta','stock','stock_minimo']){const raw=get(k);if(typeof raw==='object')throw Error('No se admiten fórmulas ni valores especiales.');data[k]=viImportNumber(raw,k.startsWith('precio')?2:3);}
    const code=data.codigo.toLowerCase(),name=viImportNorm(data.nombre);
    if(code?codes.has(code):names.has(name))throw Error(code?'Código repetido en el archivo o catálogo.':'Nombre repetido sin código.');
    if(code)codes.add(code);else names.add(name);
@@ -161,17 +162,51 @@ async function viImportXLSX(buffer){
  }
  return Array.from(rows,x=>x||[]);
 }
-/* Plantilla CSV compatible con Excel. El lector también acepta .xlsx. */
+/* XLSX mínimo, sin dependencias: columnas de texto y números,
+   especialmente código de barras para preservar ceros iniciales. */
+function viImportCRC(bytes){
+ let crc=0xffffffff;
+ for(const b of bytes){crc^=b;for(let k=0;k<8;k++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+ return (crc^0xffffffff)>>>0;
+}
+function viImportZipStore(parts){
+ const enc=new TextEncoder(),chunks=[],central=[];let offset=0,centralSize=0;
+ for(const [name,content] of Object.entries(parts)){
+  const n=enc.encode(name),b=enc.encode(content),crc=viImportCRC(b);
+  const local=new Uint8Array(30+n.length),lv=new DataView(local.buffer);
+  lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(12,33,true);lv.setUint32(14,crc,true);lv.setUint32(18,b.length,true);lv.setUint32(22,b.length,true);lv.setUint16(26,n.length,true);local.set(n,30);
+  const dir=new Uint8Array(46+n.length),dv=new DataView(dir.buffer);
+  dv.setUint32(0,0x02014b50,true);dv.setUint16(4,20,true);dv.setUint16(6,20,true);dv.setUint16(14,33,true);dv.setUint32(16,crc,true);dv.setUint32(20,b.length,true);dv.setUint32(24,b.length,true);dv.setUint16(28,n.length,true);dv.setUint32(42,offset,true);dir.set(n,46);
+  chunks.push(local,b);central.push(dir);offset+=local.length+b.length;centralSize+=dir.length;
+ }
+ const end=new Uint8Array(22),ev=new DataView(end.buffer);
+ ev.setUint32(0,0x06054b50,true);ev.setUint16(8,central.length,true);ev.setUint16(10,central.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);
+ const out=new Uint8Array(offset+centralSize+end.length);let p=0;for(const chunk of [...chunks,...central,end]){out.set(chunk,p);p+=chunk.length;}return out;
+}
+function viImportTemplateBytes(){
+ const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+ const rel='http://schemas.openxmlformats.org/package/2006/relationships';
+ const doc='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ const cells=VI_IMPORT_HEADERS.map((h,i)=>'<c r="'+String.fromCharCode(65+i)+'1" t="inlineStr"><is><t>'+h+'</t></is></c>').join('');
+ return viImportZipStore({
+  '[Content_Types].xml':xml+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+  '_rels/.rels':xml+'<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+doc+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  'xl/workbook.xml':xml+'<workbook xmlns="'+ns+'" xmlns:r="'+doc+'"><sheets><sheet name="Productos" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels':xml+'<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+doc+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+doc+'/styles" Target="styles.xml"/></Relationships>',
+  'xl/styles.xml':xml+'<styleSheet xmlns="'+ns+'"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+  'xl/worksheets/sheet1.xml':xml+'<worksheet xmlns="'+ns+'"><dimension ref="A1:K1"/><cols><col min="1" max="1" width="23" style="1" customWidth="1"/><col min="2" max="7" width="24" customWidth="1"/><col min="8" max="11" width="18" customWidth="1"/></cols><sheetData><row r="1">'+cells+'</row></sheetData></worksheet>'
+ });
+}
 function viImportTemplate(){
- const text='\uFEFF'+VI_IMPORT_HEADERS.join(';')+'\r\n';
- const url=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));
- const a=document.createElement('a');a.href=url;a.download='VICORA_Plantilla_Productos.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const url=URL.createObjectURL(new Blob([viImportTemplateBytes()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+ const a=document.createElement('a');a.href=url;a.download='VICORA_Plantilla_Productos.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function viImportOpen(){
  if(vicoraBloquearEdicion())return;
  const m=$('productosModal');if(!m)return;
  viImportState=null;
- m.innerHTML='<div class="vi-client-overlay"><div class="vi-client-dialog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-label="Importar productos"><h2>Importar productos desde Excel</h2><p>Solo productos nuevos. No se modifican productos existentes. Acepta Excel (.xlsx) y CSV, hasta 5.000 filas y 8 MB. La primera hoja debe tener los encabezados de la plantilla.</p><p style="font-size:13px;margin:10px 0">Guardá los códigos de barras como texto para conservar los ceros iniciales. Los precios de venta son finales (IVA incluido si corresponde). El IVA específico se configura luego desde Editar producto.</p><button type="button" class="vi-client-btn alt" id="viImportTemplate">Descargar plantilla para Excel (CSV)</button><label style="display:block;margin:15px 0">Archivo de productos <input id="viImportFile" type="file" accept=".xlsx,.csv"></label><p id="viImportStatus" role="status">Seleccioná un archivo para revisar antes de guardar.</p><div id="viImportPreview" style="max-height:310px;overflow:auto"></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="viImportClose">Cerrar</button><button type="button" class="vi-client-btn" id="viImportConfirm" disabled>Confirmar importación</button></div></div></div>';
+ m.innerHTML='<div class="vi-client-overlay"><div class="vi-client-dialog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-label="Importar productos"><h2>Importar productos desde Excel</h2><p>Solo productos nuevos. No se modifican productos existentes. Acepta Excel (.xlsx) y CSV, hasta 5.000 filas y 8 MB. La primera hoja debe tener los encabezados de la plantilla; las columnas adicionales se ignoran.</p><p style="font-size:13px;margin:10px 0">Guardá los códigos de barras como texto para conservar los ceros iniciales. Los precios de venta son finales (IVA incluido si corresponde). El IVA específico se configura luego desde Editar producto.</p><button type="button" class="vi-client-btn alt" id="viImportTemplate">Descargar plantilla Excel (.xlsx)</button><label style="display:block;margin:15px 0">Archivo de productos <input id="viImportFile" type="file" accept=".xlsx,.csv"></label><p id="viImportStatus" role="status">Seleccioná un archivo para revisar antes de guardar.</p><div id="viImportPreview" style="max-height:310px;overflow:auto"></div><div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="viImportClose">Cerrar</button><button type="button" class="vi-client-btn" id="viImportConfirm" disabled>Confirmar importación</button></div></div></div>';
  $('viImportTemplate').onclick=viImportTemplate;
  $('viImportClose').onclick=cerrarProductoModal;
  $('viImportFile').onchange=viImportLoad;
@@ -191,7 +226,7 @@ async function viImportLoad(){
   const entries=viImportValidate(rows,catalog,PRODUCTOS_UNIDADES),valid=entries.filter(x=>!x.error),bad=entries.length-valid.length;
   viImportState={rows,entries,biz,busy:false};
   status.textContent=valid.length+' válidos · '+bad+' con errores. '+(bad?'Corregí el archivo antes de importar.':'Revisá los datos y confirmá.');
-  preview.innerHTML='<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Nombre</th><th>Compra</th><th>Venta</th><th>Stock</th><th>Estado</th></tr></thead><tbody>'+entries.slice(0,100).map(e=>'<tr><td>'+e.fila+'</td><td>'+esc(e.codigo)+'</td><td>'+esc(e.nombre)+'</td><td>'+esc(e.data.precio_compra??'—')+'</td><td>'+esc(e.data.precio_venta??'—')+'</td><td>'+esc(e.data.stock??'—')+'</td><td>'+esc(e.error||'Válido')+'</td></tr>').join('')+'</tbody></table>'+(entries.length>100?'<p>Primeras 100 filas. Se validaron todas las filas del archivo.</p>':'');
+  preview.innerHTML='<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Nombre</th><th>Compra</th><th>Venta</th><th>Stock</th><th>Estado</th></tr></thead><tbody>'+[...entries.filter(e=>e.error),...entries.filter(e=>!e.error)].slice(0,100).map(e=>'<tr><td>'+e.fila+'</td><td>'+esc(e.codigo)+'</td><td>'+esc(e.nombre)+'</td><td>'+esc(e.data.precio_compra??'—')+'</td><td>'+esc(e.data.precio_venta??'—')+'</td><td>'+esc(e.data.stock??'—')+'</td><td>'+esc(e.error||'Válido')+'</td></tr>').join('')+'</tbody></table>'+(entries.length>100?'<p>Hasta 100 filas, con errores primero. Se validaron todas las filas del archivo.</p>':'');
   btn.disabled=bad>0||!valid.length;
  }catch(e){if(status.isConnected)status.textContent='No se pudo revisar: '+String(e.message||e);}
  finally{if(fileEl.isConnected)fileEl.disabled=false;}
