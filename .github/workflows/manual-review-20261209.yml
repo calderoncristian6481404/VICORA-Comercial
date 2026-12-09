@@ -1,29 +1,28 @@
-name: Inspect existing user manual
+name: Build and verify updated user manual
 on:
   push:
     branches: [docs/manual-productos-compras-20261209]
-    paths: ['.github/workflows/manual-review-20261209.yml']
+    paths: ['.github/workflows/manual-review-20261209.yml','DOCUMENTACION/actualizar_manual_20261209.py']
 permissions:
-  contents: read
+  contents: write
 jobs:
-  inspect:
+  manual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          persist-credentials: false
-      - name: Inspect exact original PDF
+          persist-credentials: true
+      - name: Build and validate exact PDF
         run: |
           python -m pip install 'PyMuPDF==1.26.7'
-          python - <<'PY'
-          import pymupdf as f, base64
-          d=f.open('VICORA_Comercial_Manual_Completo_Con_Celular.pdf')
-          print('PAGES',len(d),'TOC',d.get_toc())
-          for i,p in enumerate(d):
-              t=p.get_text().strip()
-              print('PAGE',i+1,'SIZE',p.rect,repr(t[:1800]))
-          for i in sorted(set([0,1]+[n for n,p in enumerate(d) if any(x in p.get_text().lower()[:180] for x in ['productos','compras'])][:4])):
-              if i>=len(d): continue
-              p=d[i]; print('VISUAL_PAGE_'+str(i+1)+'='+base64.b64encode(p.get_pixmap(matrix=f.Matrix(.8,.8),alpha=False).tobytes('jpeg',jpg_quality=65)).decode())
-          PY
+          python DOCUMENTACION/actualizar_manual_20261209.py
+      - name: Commit verified documentation on isolated branch only
+        run: |
+          test "$GITHUB_REF" = "refs/heads/docs/manual-productos-compras-20261209"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- VICORA_Comercial_Manual_Completo_Con_Celular.pdf index.html
+          git diff --cached --stat
+          git commit -m "Actualizar manual de Productos y Compras y fecha de versión"
+          git push origin HEAD:refs/heads/docs/manual-productos-compras-20261209
