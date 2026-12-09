@@ -18,6 +18,8 @@ on:
       - 'tests/solo_lectura_global.test.cjs'
       - 'tests/compras-lector-barras.test.cjs'
       - 'productos-importar.js'
+      - 'compras-importar.js'
+      - 'tests/compras-importar.test.cjs'
       - 'tests/productos-importar.test.cjs'
       - 'tests/productos-importar-browser.cjs'
       - '.github/workflows/verify-subscription-guard.yml'
@@ -28,6 +30,8 @@ on:
       - 'index.html'
       - 'tests/compras-lector-barras.test.cjs'
       - 'productos-importar.js'
+      - 'compras-importar.js'
+      - 'tests/compras-importar.test.cjs'
       - 'tests/productos-importar.test.cjs'
       - 'tests/productos-importar-browser.cjs'
       - '.github/workflows/verify-subscription-guard.yml'
@@ -45,10 +49,10 @@ jobs:
       - name: Verify syntax of all operational scripts
         shell: bash
         run: |
-          for script in solo_lectura ventas compras proveedores pagos cobros caja gastos presupuestos productos-importar; do
+          for script in solo_lectura ventas compras proveedores pagos cobros caja gastos presupuestos productos-importar compras-importar; do
             node --check "${script}.js"
           done
       - name: Subscription date, read-only mode and DB security regression (offline)
-        run: node --test tests/suscripcion_guard.test.cjs tests/solo_lectura_global.test.cjs tests/compras-lector-barras.test.cjs tests/productos-importar.test.cjs
+        run: node --test tests/suscripcion_guard.test.cjs tests/solo_lectura_global.test.cjs tests/compras-lector-barras.test.cjs tests/productos-importar.test.cjs tests/compras-importar.test.cjs
       - name: Read XLSX in real browser (offline)
         run: node tests/productos-importar-browser.cjs

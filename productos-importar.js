@@ -183,19 +183,20 @@ function viImportZipStore(parts){
  ev.setUint32(0,0x06054b50,true);ev.setUint16(8,central.length,true);ev.setUint16(10,central.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);
  const out=new Uint8Array(offset+centralSize+end.length);let p=0;for(const chunk of [...chunks,...central,end]){out.set(chunk,p);p+=chunk.length;}return out;
 }
-function viImportTemplateBytes(){
+function viImportTemplateBytes(tipo='productos'){
+ const compra=tipo==='compras',headers=compra?['codigo','nombre','cantidad','precio_compra']:VI_IMPORT_HEADERS;
  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
  const rel='http://schemas.openxmlformats.org/package/2006/relationships';
  const doc='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
- const cells=VI_IMPORT_HEADERS.map((h,i)=>'<c r="'+String.fromCharCode(65+i)+'1" t="inlineStr"><is><t>'+h+'</t></is></c>').join('');
+ const cells=headers.map((h,i)=>'<c r="'+String.fromCharCode(65+i)+'1" t="inlineStr"><is><t>'+h+'</t></is></c>').join('');
  return viImportZipStore({
   '[Content_Types].xml':xml+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
   '_rels/.rels':xml+'<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+doc+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-  'xl/workbook.xml':xml+'<workbook xmlns="'+ns+'" xmlns:r="'+doc+'"><sheets><sheet name="Productos" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/workbook.xml':xml+'<workbook xmlns="'+ns+'" xmlns:r="'+doc+'"><sheets><sheet name="'+(compra?'Compras':'Productos')+'" sheetId="1" r:id="rId1"/></sheets></workbook>',
   'xl/_rels/workbook.xml.rels':xml+'<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+doc+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+doc+'/styles" Target="styles.xml"/></Relationships>',
   'xl/styles.xml':xml+'<styleSheet xmlns="'+ns+'"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
-  'xl/worksheets/sheet1.xml':xml+'<worksheet xmlns="'+ns+'"><dimension ref="A1:K1"/><cols><col min="1" max="1" width="23" style="1" customWidth="1"/><col min="2" max="7" width="24" customWidth="1"/><col min="8" max="11" width="18" customWidth="1"/></cols><sheetData><row r="1">'+cells+'</row></sheetData></worksheet>'
+  'xl/worksheets/sheet1.xml':xml+'<worksheet xmlns="'+ns+'"><dimension ref="A1:'+(compra?'D':'K')+'1"/><cols><col min="1" max="1" width="23" style="1" customWidth="1"/><col min="2" max="7" width="24" customWidth="1"/><col min="8" max="11" width="18" customWidth="1"/></cols><sheetData><row r="1">'+cells+'</row></sheetData></worksheet>'
  });
 }
 function viImportTemplate(){
