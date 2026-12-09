@@ -2116,7 +2116,7 @@ tbody tr[hidden]{display:none!important}
 
 
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="proveedores.js?v=20261112-consulta-v1" defer></script><script src="compras.js?v=20261112-consulta-v1" defer></script><script src="solo_lectura.js?v=20261112-modo-consulta-v1" defer></script><script src="ventas.js?v=20261208-impresion-a4-80-v1" defer></script><script src="arca.config.js?v=20261201-produccion-v1" defer></script><script src="fiscal-onboarding.js?v=20261208-impresion-a4-80-v1" defer></script><script src="arca.js?v=20261208-impresion-a4-80-v1" defer></script><script src="pagos.js?v=20261112-consulta-v1" defer></script><script src="cobros.js?v=20261112-consulta-v1" defer></script><script src="caja.js?v=20261112-consulta-v1" defer></script><script src="reportes.js?v=20261012-gastos-reportes-v2" defer></script><script src="gastos.js?v=20261112-consulta-v1" defer></script><script src="presupuestos.js?v=20261112-consulta-v1" defer></script><script src="inicio.js?v=20261012-dashboard-v1" defer></script><script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script src="proveedores.js?v=20261112-consulta-v1" defer></script><script src="compras.js?v=20261112-consulta-v1" defer></script><script src="solo_lectura.js?v=20261209-verificacion-v2" defer></script><script src="ventas.js?v=20261208-impresion-a4-80-v1" defer></script><script src="arca.config.js?v=20261201-produccion-v1" defer></script><script src="fiscal-onboarding.js?v=20261208-impresion-a4-80-v1" defer></script><script src="arca.js?v=20261208-impresion-a4-80-v1" defer></script><script src="pagos.js?v=20261112-consulta-v1" defer></script><script src="cobros.js?v=20261112-consulta-v1" defer></script><script src="caja.js?v=20261112-consulta-v1" defer></script><script src="reportes.js?v=20261012-gastos-reportes-v2" defer></script><script src="gastos.js?v=20261112-consulta-v1" defer></script><script src="presupuestos.js?v=20261112-consulta-v1" defer></script><script src="inicio.js?v=20261012-dashboard-v1" defer></script><script>
 'use strict';
 const SUPABASE_URL='https://nxdimgzcsjnjjdfdpatp.supabase.co';
 const SUPABASE_PUBLIC_KEY='sb_publishable_4LbyNm4vT3qBh6v6OIjB4Q_IDb4OpRB';
@@ -2250,7 +2250,7 @@ function clienteMensaje(texto,error=false){clientesAviso=texto;clientesError=err
 function clienteFecha(value){if(!value)return '—';const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'});}
 function clienteBuscarTexto(){const input=$('clientesBuscar');clientesBusqueda=input?input.value:'';clientesVisibles=15;pintarTablaClientes();}
 async function clienteVerificarAcceso(){
- const {data:{user},error:ue}=await db.auth.getUser();if(ue||!user||user.id!==perfil.auth_user_id)throw new Error('La sesión cambió. Volvé a ingresar.');
+ const {data:{user},error:ue}=await db.auth.getUser();if(ue)throw new Error('No se pudo verificar la sesión. Revisá la conexión y actualizá o volvé a ingresar.');if(!user||user.id!==perfil.auth_user_id)throw new Error('La sesión cambió. Volvé a ingresar.');
  const {data:ps,error:pe}=await db.from('usuarios').select('id_negocio,estado,auth_user_id');
  if(pe||ps?.length!==1||ps[0].auth_user_id!==user.id||ps[0].id_negocio!==perfil.id_negocio||ps[0].estado!=='ACTIVO')throw new Error('Tu usuario ya no está autorizado.');
  const {data:ss,error:se}=await db.from('suscripciones').select('id_negocio,id_sistema,estado,proximo_vencimiento');
@@ -2842,7 +2842,7 @@ iniciar();
    if(!ui.caja.isConnected)return;
    const filas=(data||[]).filter(x=>x.id_negocio===perfil.id_negocio&&x.id_sistema===SISTEMA);
    const sub=filas.find(x=>String(x.estado||'').toUpperCase()==='PRUEBA')||filas.find(x=>String(x.estado||'').toUpperCase()==='ACTIVA')||filas[0];
-   if(!sub){ui.tit.textContent='Estado de suscripción';ui.detalle.textContent='No hay una suscripción disponible.';ui.pill.textContent='Sin datos';return;}
+   if(!sub){ui.tit.textContent='Estado de suscripción';ui.detalle.textContent='No se pudo verificar la suscripción. Actualizá o volvé a ingresar.';ui.pill.className='vi-estado-pill proximo';ui.pill.textContent='Sin verificar';return;}
    const prueba=String(sub.estado||'').toUpperCase()==='PRUEBA';
    const venc=String(prueba?sub.fecha_fin_prueba:sub.proximo_vencimiento||'').slice(0,10);
    const faltan=Math.round((diaUTC(venc)-diaUTC(hoyArgentina()))/86400000);
@@ -2857,7 +2857,7 @@ iniciar();
    ui.pill.textContent=prueba?(faltan<0?'Prueba finalizada':faltan===0?'Último día':dias+' '+(dias===1?'día':'días')+' gratis'):(faltan<0?'Vencida':faltan<=3?'Próxima a vencer':'Activa');
    if(prueba&&sub.fecha_inicio_prueba){ui.detalle.textContent+=' · Inicio: '+fechaArg(sub.fecha_inicio_prueba);}
   }catch(e){
-   if(ui.caja.isConnected){ui.tit.textContent='Tu suscripción';ui.detalle.textContent='No se pudo consultar el plazo. Revisá la conexión o los permisos de lectura.';ui.pill.textContent='No disponible';}
+   if(ui.caja.isConnected){ui.tit.textContent='Tu suscripción';ui.detalle.textContent='No se pudo consultar el plazo. Revisá la conexión o los permisos de lectura.';ui.pill.className='vi-estado-pill proximo';ui.pill.textContent='No disponible';}
    console.warn('VICORA: error al consultar suscripción',e);
   }finally{consultando=false;}
  }
