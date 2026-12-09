@@ -18,7 +18,7 @@ function escena(){
  const buscar={value:'',handlers:{},addEventListener(n,fn){this.handlers[n]=fn},focus(){this.focused=true}};
  const estado={textContent:''},contenedor={innerHTML:''},form={elements:{namedItem:n=>campos[n]}};
  const els={compraAgregarContenedor:contenedor,compraAgregarForm:form,compraProductoBuscar:buscar,compraBusquedaEstado:estado};
- const ctx=vm.createContext({$:id=>els[id],vicoraBloquearEdicion:()=>false,notificarVicora(){},productos});
+ const ctx=vm.createContext({document:{addEventListener(){}},$:id=>els[id],vicoraBloquearEdicion:()=>false,notificarVicora(){},productos});
  vm.runInContext(source+'\ncompraProductos=productos;',ctx);
  return {ctx,select,precio,cantidad,buscar,estado,contenedor,run:expr=>vm.runInContext(expr,ctx)};
 }
