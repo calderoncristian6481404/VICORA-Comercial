@@ -57,6 +57,89 @@ function viCompraValidate(rows,catalog,existing){
  if(!entries.length)throw Error('No hay productos para importar.');
  return entries;
 }
+// Solo se ofrecen altas para filas realmente nuevas; los errores de identidad
+// (código incorrecto, nombre ambiguo, inactivos) nunca se resuelven automáticamente.
+function viCompraPlan(rows,catalog,lines){
+ const base=viCompraValidate(rows,catalog,lines),virtual=[],codes=new Set(catalog.map(p=>String(p.codigo??'').trim().toLowerCase()).filter(Boolean)),names=new Set(catalog.map(p=>viImportNorm(p.nombre)));
+ for(const e of base){
+  if(!e.error.startsWith('No existe en Productos.'))continue;
+  const code=e.codigo.trim(),name=e.nombre.trim(),key=viImportNorm(name);
+  if(!name||names.has(key)||code&&codes.has(code.toLowerCase()))continue;
+  virtual.push({id_producto:'\u0000nuevo:'+e.fila,codigo:code,nombre:name,estado:'ACTIVO'});
+  names.add(key);if(code)codes.add(code.toLowerCase());
+ }
+ const entries=viCompraValidate(rows,[...catalog,...virtual],lines);
+ const pending=entries.filter(e=>!e.error&&virtual.some(p=>p.id_producto===e.data?.id_producto)).map(e=>({fila:e.fila,codigo:e.codigo.trim(),nombre:e.nombre,precio_compra:e.data.precio_compra}));
+ return {entries,pending};
+}
+function viCompraBuildProducts(pending,fields,catalog,units,ivaOptions){
+ const rows=[VI_IMPORT_HEADERS],ivas=[];
+ for(const p of pending){
+  const f=fields[p.fila];
+  if(!f||String(f.precio_venta??'').trim()==='')throw Error('Indicá el precio de venta final de la fila '+p.fila+'.');
+  if(f.iva_fiscal&&!ivaOptions.includes(f.iva_fiscal))throw Error('Tratamiento de IVA no permitido en fila '+p.fila+'.');
+  rows.push([p.codigo,p.nombre,'',f.categoria??'','',f.unidad_medida??'Unidad','',p.precio_compra,f.precio_venta,0,0]);ivas.push(f.iva_fiscal||'');
+ }
+ const validated=viImportValidate(rows,catalog,units);
+ const bad=validated.find(e=>e.error);if(bad)throw Error('Producto nuevo: '+bad.error);
+ return validated.map((e,i)=>({...e.data,...(ivas[i]?{iva_fiscal:ivas[i]}:{}),stock:0,estado:'ACTIVO'}));
+}
+async function viCompraFiscalRI(biz){
+ try{
+  const r=await db.from('vicora_arca_solicitudes_comercio').select('condicion_iva').eq('id_negocio',biz).maybeSingle();
+  return !r.error&&perfil.id_negocio===biz&&r.data?.condicion_iva==='RI';
+ }catch(_){return false;}
+}
+function viCompraRender(s){
+ const status=$('viCompraStatus'),preview=$('viCompraPreview'),btn=$('viCompraSave'),register=$('viCompraRegister'),panel=$('viCompraNew');
+ const entries=s.entries,pending=s.pending,byRow=new Set(pending.map(p=>p.fila));
+ const good=entries.filter(e=>!e.error),bad=entries.length-good.length;
+ const total=good.reduce((sum,e)=>sum+viCompraCents(e.data.cantidad,e.data.precio_compra),0n);
+ status.textContent=(good.length-pending.length)+' encontrados · '+pending.length+' nuevos · '+bad+' con errores · Total a agregar: '+compraMoney(Number(total)/100)+(bad?'. Corregí el archivo antes de continuar.':'');
+ preview.innerHTML='<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Producto</th><th>Cantidad</th><th>Costo</th><th>Subtotal</th><th>Estado</th></tr></thead><tbody>'+[...entries.filter(e=>e.error),...good].slice(0,100).map(e=>'<tr><td>'+e.fila+'</td><td>'+compraEsc(e.codigo)+'</td><td>'+compraEsc(e.nombre)+'</td><td>'+compraEsc(e.data?.cantidad??'—')+'</td><td>'+compraEsc(e.data?compraMoney(e.data.precio_compra):'—')+'</td><td>'+compraEsc(e.data?compraMoney(e.data.subtotal):'—')+'</td><td>'+compraEsc(e.error||(byRow.has(e.fila)?'Nuevo producto':'Válido'))+'</td></tr>').join('')+'</tbody></table>'+(entries.length>100?'<p>Hasta 100 filas, con errores primero. Se validaron todas.</p>':'');
+ panel.innerHTML=pending.length?'<h4>Registrar productos faltantes</h4><p>Completá los datos de los nuevos productos. El precio de venta es final (IVA incluido si corresponde). Se darán de alta con stock 0. El alta es independiente de agregar el detalle y confirmar la compra.</p><div style="max-height:400px;overflow:auto">'+pending.map(p=>'<fieldset style="margin:10px 0;padding:10px" data-nuevo-fila="'+p.fila+'"><legend>'+compraEsc(p.nombre)+' — '+compraEsc(p.codigo||'Sin código')+'</legend><p>Costo unitario: '+compraEsc(compraMoney(p.precio_compra))+'</p><div class="vi-prov-fields"><label>Categoría<input data-campo="categoria" maxlength="250"></label><label>Unidad de medida<select data-campo="unidad_medida">'+PRODUCTOS_UNIDADES.map(u=>'<option value="'+compraEsc(u)+'">'+compraEsc(u)+'</option>').join('')+'</select></label><label>Precio de venta final *<input data-campo="precio_venta" inputmode="decimal" placeholder="Ej.: 1500,00" required></label>'+(s.ri?'<label>Tratamiento de IVA (opcional)<select data-campo="iva_fiscal">'+VICORA_IVA_PRODUCTOS.map(([k,t])=>'<option value="'+compraEsc(k)+'">'+compraEsc(t)+'</option>').join('')+'</select></label>':'')+'</div></fieldset>').join('')+'</div>':'';
+ register.hidden=!pending.length;register.disabled=bad>0||!pending.length;btn.disabled=bad>0||!good.length||pending.length>0;
+}
+async function viCompraRegisterMissing(){
+ const s=viCompraImportState,status=$('viCompraStatus'),panel=$('comprasModal'),newPanel=$('viCompraNew');
+ if(!s||s.busy||!s.pending?.length||s.entries.some(e=>e.error)||!status||!panel||!newPanel||vicoraBloquearEdicion())return;
+ const fields={};
+ for(const el of newPanel.querySelectorAll('[data-nuevo-fila]')){
+  const f={};for(const input of el.querySelectorAll('[data-campo]'))f[input.dataset.campo]=input.value;
+  fields[el.dataset.nuevoFila]=f;
+ }
+ const controls=Array.from(panel.querySelectorAll('button,input,select,textarea')).map(el=>[el,el.disabled]);
+ s.busy=true;for(const [el] of controls)el.disabled=true;
+ let attempted=false,next=null;
+ const assertSession=()=>{if(!status.isConnected||viCompraImportState!==s||perfil.id_negocio!==s.biz||compraSeleccionada?.id_compra!==s.id)throw Error('La compra o sesión cambió.');};
+ try{
+  assertSession();
+  if(!await confirmarVicora('Registrar productos faltantes','¿Registrar '+s.pending.length+' productos nuevos con stock 0? Se guardarán en Productos aunque después no agregues o confirmes la compra.'))return;
+  assertSession();await vicoraExigirSuscripcionVigente();
+  const {lines,catalog}=await viCompraSnapshot(s.biz,s.id);
+  const plan=viCompraPlan(s.rows,catalog,lines);
+  if(JSON.stringify(plan.entries)!==JSON.stringify(s.entries)||JSON.stringify(plan.pending)!==JSON.stringify(s.pending))throw Error('El catálogo o borrador cambió. Volvé a seleccionar el archivo.');
+  const ri=await viCompraFiscalRI(s.biz);
+  const payload=viCompraBuildProducts(plan.pending,fields,catalog,PRODUCTOS_UNIDADES,ri?VICORA_IVA_PRODUCTOS.map(([k])=>k):[]).map(p=>({...p,id_negocio:s.biz}));
+  assertSession();await vicoraExigirSuscripcionVigente();assertSession();
+  status.textContent='Registrando productos nuevos con stock 0...';attempted=true;
+  const {data,error}=await db.from('productos').insert(payload).select('id_negocio,id_producto,codigo,nombre,estado');
+  if(error)throw error;
+  if(!Array.isArray(data)||data.length!==payload.length||data.some(p=>p.id_negocio!==s.biz||p.estado!=='ACTIVO'))throw Error('No se pudo verificar el alta completa.');
+  assertSession();
+  const fresh=await viCompraSnapshot(s.biz,s.id);
+  const verified=viCompraValidate(s.rows,fresh.catalog,fresh.lines),newIds=new Set(data.map(p=>p.id_producto)),pendingRows=new Set(s.pending.map(p=>p.fila));
+  if(verified.length!==s.entries.length||verified.some((e,i)=>e.error||e.fila!==s.entries[i].fila||e.data.cantidad!==s.entries[i].data.cantidad||e.data.precio_compra!==s.entries[i].data.precio_compra||(pendingRows.has(e.fila)?!newIds.has(e.data.id_producto):e.data.id_producto!==s.entries[i].data.id_producto)))throw Error('Los productos se guardaron, pero cambió el catálogo o borrador. Revisá y volvé a cargar el archivo.');
+  assertSession();next={rows:s.rows,entries:verified,pending:[],ri,biz:s.biz,id:s.id,busy:false};
+ }catch(e){
+  if(attempted){viCompraImportState=null;if(status.isConnected)status.textContent='El alta puede haber quedado guardada con stock 0. Volvé a cargar el archivo y revisá el catálogo antes de reintentar. '+String(e.message||e);}
+  else if(status.isConnected)status.textContent='No se registraron productos. '+String(e.message||e);
+ }finally{
+  s.busy=false;for(const [el,disabled] of controls)if(el.isConnected)el.disabled=disabled;
+  if(next&&status.isConnected){viCompraImportState=next;viCompraRender(next);status.textContent='Productos registrados con stock 0. Revisá y pulsá Agregar al borrador. El stock no cambió.';}
+  else if(attempted&&status.isConnected){$('viCompraRegister').disabled=true;$('viCompraSave').disabled=true;}
+ }
+}
 function viCompraTemplate(){
  const bytes=viImportTemplateBytes('compras');
  const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
@@ -77,35 +160,34 @@ function viCompraImportOpen(){
  const c=compraSeleccionada,el=$('compraAgregarContenedor');
  if(!el||!c||c.estado!=='BORRADOR'||c.id_negocio!==perfil.id_negocio)return;
  viCompraImportState=null;
- el.innerHTML='<section style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3>Importar productos de la compra desde Excel</h3><p class="vi-muted">Usá productos existentes y activos, identificados por código o nombre exacto. Hasta 1.000 renglones, XLSX o CSV, máximo 8 MB. Si falta un producto, registralo primero en Productos (stock inicial 0 si la mercadería ingresará con esta compra). Los productos repetidos deben unificarse; no se agregan productos ya presentes en este borrador.</p><p class="vi-muted">Si informás el código, se buscará por código. Si está vacío, se buscará por nombre exacto (sin distinguir tildes ni mayúsculas). Si hay más de una coincidencia, se rechazará la fila. Indicá cantidad y costo unitario sin fórmulas. El stock solo cambia al confirmar la compra.</p><button type="button" class="vi-client-btn alt" id="viCompraTemplate">Descargar plantilla Excel</button><label style="display:block;margin:12px 0">Archivo <input id="viCompraFile" type="file" accept=".xlsx,.csv"></label><p id="viCompraStatus" role="status">Seleccioná un archivo para revisar.</p><div id="viCompraPreview" style="max-height:300px;overflow:auto"></div><div class="vi-prov-footer"><button type="button" class="vi-client-btn alt" id="viCompraCancel">Cancelar</button><button type="button" class="vi-client-btn" id="viCompraSave" disabled>Agregar al borrador</button></div></section>';
+ el.innerHTML='<section style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3>Importar productos de la compra desde Excel</h3><p class="vi-muted">Importá productos activos por código o nombre exacto. Hasta 1.000 renglones, XLSX o CSV, máximo 8 MB. Si hay productos realmente nuevos, podrás completar sus datos y registrarlos con stock inicial 0 desde esta pantalla. Los productos repetidos deben unificarse; no se agregan productos ya presentes en este borrador.</p><p class="vi-muted">Si informás el código, se buscará por código. Si está vacío, se buscará por nombre exacto (sin distinguir tildes ni mayúsculas). Si hay más de una coincidencia, se rechazará la fila. Indicá cantidad y costo unitario sin fórmulas. El stock solo cambia al confirmar la compra.</p><button type="button" class="vi-client-btn alt" id="viCompraTemplate">Descargar plantilla Excel</button><label style="display:block;margin:12px 0">Archivo <input id="viCompraFile" type="file" accept=".xlsx,.csv"></label><p id="viCompraStatus" role="status">Seleccioná un archivo para revisar.</p><div id="viCompraPreview" style="max-height:300px;overflow:auto"></div><div id="viCompraNew"></div><div class="vi-prov-footer"><button type="button" class="vi-client-btn alt" id="viCompraRegister" hidden disabled>Registrar productos faltantes</button><button type="button" class="vi-client-btn alt" id="viCompraCancel">Cancelar</button><button type="button" class="vi-client-btn" id="viCompraSave" disabled>Agregar al borrador</button></div></section>';
  $('viCompraTemplate').onclick=viCompraTemplate;
  $('viCompraCancel').onclick=()=>{viCompraImportState=null;el.innerHTML='';};
  $('viCompraFile').onchange=viCompraImportLoad;
  $('viCompraSave').onclick=viCompraImportSave;
+ $('viCompraRegister').onclick=viCompraRegisterMissing;
 }
 async function viCompraImportLoad(){
  const fileEl=$('viCompraFile'),file=fileEl?.files?.[0],status=$('viCompraStatus'),preview=$('viCompraPreview'),btn=$('viCompraSave'),c=compraSeleccionada;
  if(!file||!status||!btn||!c)return;
  const biz=c.id_negocio,id=c.id_compra;
- viCompraImportState=null;btn.disabled=true;fileEl.disabled=true;preview.innerHTML='';status.textContent='Validando archivo...';
+ viCompraImportState=null;btn.disabled=true;fileEl.disabled=true;preview.innerHTML='';$('viCompraNew').innerHTML='';$('viCompraRegister').hidden=true;$('viCompraRegister').disabled=true;status.textContent='Validando archivo...';
  try{
   if(file.size>VI_IMPORT_BYTES)throw Error('Máximo 8 MB.');
   const rows=/\.xlsx$/i.test(file.name)?await viImportXLSX(await file.arrayBuffer()):/\.csv$/i.test(file.name)?viCompraReadCSV(await file.text()):(()=>{throw Error('Usá XLSX o CSV.');})();
   await vicoraExigirSuscripcionVigente();
   const {lines,catalog}=await viCompraSnapshot(biz,id);
   if(!status.isConnected||compraSeleccionada?.id_compra!==id||perfil.id_negocio!==biz)return;
-  const entries=viCompraValidate(rows,catalog,lines),good=entries.filter(e=>!e.error),bad=entries.length-good.length;
-  const total=good.reduce((s,e)=>s+viCompraCents(e.data.cantidad,e.data.precio_compra),0n);
-  viCompraImportState={rows,entries,biz,id,busy:false};
-  status.textContent=good.length+' válidos · '+bad+' con errores · Total a agregar: '+compraMoney(Number(total)/100)+(bad?'. Corregí el archivo antes de continuar.':'');
-  preview.innerHTML='<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Producto</th><th>Cantidad</th><th>Costo</th><th>Subtotal</th><th>Estado</th></tr></thead><tbody>'+[...entries.filter(e=>e.error),...good].slice(0,100).map(e=>'<tr><td>'+e.fila+'</td><td>'+compraEsc(e.codigo)+'</td><td>'+compraEsc(e.nombre)+'</td><td>'+compraEsc(e.data?.cantidad??'—')+'</td><td>'+compraEsc(e.data?compraMoney(e.data.precio_compra):'—')+'</td><td>'+compraEsc(e.data?compraMoney(e.data.subtotal):'—')+'</td><td>'+compraEsc(e.error||'Válido')+'</td></tr>').join('')+'</tbody></table>'+(entries.length>100?'<p>Hasta 100 filas, con errores primero. Se validaron todas.</p>':'');
-  btn.disabled=bad>0||!good.length;
+  const plan=viCompraPlan(rows,catalog,lines),ri=plan.pending.length?await viCompraFiscalRI(biz):false;
+  if(!status.isConnected||compraSeleccionada?.id_compra!==id||perfil.id_negocio!==biz)return;
+  viCompraImportState={rows,...plan,ri,biz,id,busy:false};
+  viCompraRender(viCompraImportState);
  }catch(e){if(status.isConnected)status.textContent='No se pudo revisar: '+String(e.message||e);}
  finally{if(fileEl.isConnected)fileEl.disabled=false;}
 }
 async function viCompraImportSave(){
  const s=viCompraImportState,status=$('viCompraStatus'),btn=$('viCompraSave');
- if(!s||s.busy||!btn||s.entries.some(e=>e.error)||vicoraBloquearEdicion())return;
+ if(!s||s.busy||!btn||s.pending?.length||s.entries.some(e=>e.error)||vicoraBloquearEdicion())return;
  const panel=$('comprasModal'),controls=Array.from(panel.querySelectorAll('button,input,select,textarea')).map(el=>[el,el.disabled]);
  s.busy=true;for(const [el] of controls)el.disabled=true;
  let attempted=false;
