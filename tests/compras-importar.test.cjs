@@ -116,3 +116,12 @@ test('Resultado incierto del alta exige recargar y nunca reintenta ni agrega det
  assert.equal(h.register.disabled,true);assert.equal(h.save.disabled,true);
  await h.c.viCompraRegisterMissing();await h.c.viCompraImportSave();assert.equal(h.writes.length,1);
 });
+
+
+test('Importador bloquea controles externos y restaura sus estados al cancelar',()=>{
+ const c=ctx(),inside={disabled:false,isConnected:true},outside={disabled:false,isConnected:true},confirm={disabled:true,isConnected:true},footer={style:{display:''},isConnected:true};
+ const modal={querySelector:()=>footer,querySelectorAll:()=>[inside,outside,confirm]},section={contains:el=>el===inside};
+ const unlock=c.viCompraLockOutside(modal,section);
+ assert.equal(inside.disabled,false);assert.equal(outside.disabled,true);assert.equal(confirm.disabled,true);assert.equal(footer.style.display,'none');
+ unlock();assert.equal(inside.disabled,false);assert.equal(outside.disabled,false);assert.equal(confirm.disabled,true);assert.equal(footer.style.display,'');
+});
