@@ -155,14 +155,28 @@ async function viCompraSnapshot(biz,id){
  if(perfil.id_negocio!==biz||catalog.some(p=>p.id_negocio!==biz))throw Error('La sesión cambió.');
  return {lines,catalog};
 }
+// Mientras la importación está abierta, ningún control externo debe reemplazarla.
+function viCompraLockOutside(modal,section){
+ const footer=modal.querySelector('.vi-prov-dialog > .vi-prov-footer');
+ const display=footer?.style.display;
+ const controls=Array.from(modal.querySelectorAll('button,input,select,textarea'))
+  .filter(el=>!section.contains(el)).map(el=>[el,el.disabled]);
+ for(const [el] of controls)el.disabled=true;
+ if(footer)footer.style.display='none';
+ return ()=>{
+  for(const [el,disabled] of controls)if(el.isConnected)el.disabled=disabled;
+  if(footer?.isConnected)footer.style.display=display;
+ };
+}
 function viCompraImportOpen(){
  if(vicoraBloquearEdicion())return;
  const c=compraSeleccionada,el=$('compraAgregarContenedor');
- if(!el||!c||c.estado!=='BORRADOR'||c.id_negocio!==perfil.id_negocio)return;
+ if(!el||!c||c.estado!=='BORRADOR'||c.id_negocio!==perfil.id_negocio||el.querySelector('#viCompraFile'))return;
  viCompraImportState=null;
- el.innerHTML='<section style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3>Importar productos de la compra desde Excel</h3><p class="vi-muted">Importá productos activos por código o nombre exacto. Hasta 1.000 renglones, XLSX o CSV, máximo 8 MB. Si hay productos realmente nuevos, podrás completar sus datos y registrarlos con stock inicial 0 desde esta pantalla. Los productos repetidos deben unificarse; no se agregan productos ya presentes en este borrador.</p><p class="vi-muted">Si informás el código, se buscará por código. Si está vacío, se buscará por nombre exacto (sin distinguir tildes ni mayúsculas). Si hay más de una coincidencia, se rechazará la fila. Indicá cantidad y costo unitario sin fórmulas. El stock solo cambia al confirmar la compra.</p><button type="button" class="vi-client-btn alt" id="viCompraTemplate">Descargar plantilla Excel</button><label style="display:block;margin:12px 0">Archivo <input id="viCompraFile" type="file" accept=".xlsx,.csv"></label><p id="viCompraStatus" role="status">Seleccioná un archivo para revisar.</p><div id="viCompraPreview" style="max-height:300px;overflow:auto"></div><div id="viCompraNew"></div><div class="vi-prov-footer"><button type="button" class="vi-client-btn alt" id="viCompraRegister" hidden disabled>Registrar productos faltantes</button><button type="button" class="vi-client-btn alt" id="viCompraCancel">Cancelar</button><button type="button" class="vi-client-btn" id="viCompraSave" disabled>Agregar al borrador</button></div></section>';
+ el.innerHTML='<section style="background:#f8fafc;border:1px solid #dbe3ec;border-radius:12px;padding:15px"><h3>Importar productos de la compra desde Excel</h3><p class="vi-muted">Importá productos activos por código o nombre exacto. Hasta 1.000 renglones, XLSX o CSV, máximo 8 MB. Si hay productos realmente nuevos, podrás completar sus datos y registrarlos con stock inicial 0 desde esta pantalla. Los productos repetidos deben unificarse; no se agregan productos ya presentes en este borrador.</p><p class="vi-muted">Si informás el código, se buscará por código. Si está vacío, se buscará por nombre exacto (sin distinguir tildes ni mayúsculas). Si hay más de una coincidencia, se rechazará la fila. Indicá cantidad y costo unitario sin fórmulas. El stock solo cambia al confirmar la compra.</p><button type="button" class="vi-client-btn alt" id="viCompraTemplate">Descargar plantilla Excel</button><label style="display:block;margin:12px 0">Archivo <input id="viCompraFile" type="file" accept=".xlsx,.csv"></label><p id="viCompraStatus" role="status">Seleccioná un archivo para revisar.</p><div id="viCompraPreview" style="max-height:300px;overflow:auto"></div><div id="viCompraNew"></div><p style="margin-top:14px;font-weight:600;color:#1e40af">Para guardar los productos de este archivo en la compra, pulsá Agregar al borrador. Si no querés continuar, pulsá Cancelar.</p><div class="vi-prov-footer"><button type="button" class="vi-client-btn alt" id="viCompraRegister" hidden disabled>Registrar productos faltantes</button><button type="button" class="vi-client-btn alt" id="viCompraCancel">Cancelar</button><button type="button" class="vi-client-btn" id="viCompraSave" disabled>Agregar al borrador</button></div></section>';
+ const unlock=viCompraLockOutside($('comprasModal'),el);
  $('viCompraTemplate').onclick=viCompraTemplate;
- $('viCompraCancel').onclick=()=>{viCompraImportState=null;el.innerHTML='';};
+ $('viCompraCancel').onclick=()=>{viCompraImportState=null;el.innerHTML='';unlock();};
  $('viCompraFile').onchange=viCompraImportLoad;
  $('viCompraSave').onclick=viCompraImportSave;
  $('viCompraRegister').onclick=viCompraRegisterMissing;
