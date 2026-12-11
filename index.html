@@ -1660,43 +1660,69 @@
   pointer-events: none;
 }
 
+/* Copa, ribete y pompón del gorro, superpuestos al borde del logo. */
 .vicora-navidad .vicora-logo-wrap::before {
   top: 0;
   left: -3px;
-  width: 21px;
-  height: 13px;
-  border-bottom: 4px solid #fff;
-  border-radius: 80% 55% 18% 18%;
-  background: linear-gradient(120deg, #ff5757, #bb171f);
-  transform: rotate(-39deg);
-  box-shadow: 0 2px 3px #11182780;
+  width: 30px;
+  height: 19px;
+  border-radius: 92% 50% 12% 16% / 100% 83% 18% 15%;
+  background:
+    linear-gradient(to bottom, transparent 67%, #fff 70%, #f3f4f6 80%, #b8becb 100%),
+    radial-gradient(ellipse at 59% 19%, #ff8c81 1%, transparent 32%),
+    linear-gradient(112deg, #750d1a 13%, #fa5144 37%, #d7202c 57%, #870b1d 84%);
+  box-shadow: 0 2px 3px #050919a6, inset 0 -1px 1px #dfe3eb;
+  transform: rotate(-35deg);
 }
 
 .vicora-navidad .vicora-logo-wrap::after {
-  top: 0;
-  left: 12px;
-  width: 6px;
-  height: 6px;
+  top: 12px;
+  left: -6px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px #11182780;
+  background: radial-gradient(circle at 36% 29%, #fff 22%, #e6e9ef 53%, #9ca6ba 91%);
+  box-shadow: 0 2px 3px #05091980;
+}
+
+@media (max-width: 760px) {
+  .vicora-navidad .vicora-logo-wrap::before,
+  .vicora-navidad .vicora-logo-wrap::after {
+    scale: .85;
+  }
 }
 
 @media (min-width: 761px) {
+  .vicora-navidad .app-brand-name {
+    position: relative;
+    padding-right: 72px;
+  }
+
+  .vicora-navidad .app-brand-name::before,
   .vicora-navidad .app-brand-name::after {
     content: "";
-    display: inline-block;
-    width: 37px;
+    position: absolute;
+    right: 0;
+    width: 62px;
+    pointer-events: none;
+  }
+
+  .vicora-navidad .app-brand-name::before {
+    top: calc(50% - 6px);
     height: 10px;
-    margin-left: 8px;
-    vertical-align: middle;
-    border-bottom: 1px solid #c8af79;
+    border-bottom: 1px solid #d1ab73;
     border-radius: 0 0 50% 50%;
+    transform: rotate(-4deg);
+  }
+
+  .vicora-navidad .app-brand-name::after {
+    top: 50%;
+    height: 16px;
     background:
-      radial-gradient(circle at 5px 6px, #ffb84a 2px, transparent 3px),
-      radial-gradient(circle at 14px 8px, #ff6464 2px, transparent 3px),
-      radial-gradient(circle at 23px 8px, #7ce7a1 2px, transparent 3px),
-      radial-gradient(circle at 32px 6px, #ffe596 2px, transparent 3px);
+      radial-gradient(circle at 5px 6px, #fff4da 1px, #ff6944 2px, #ff361f73 4px, transparent 8px),
+      radial-gradient(circle at 23px 9px, #fffbd6 1px, #ffdc44 2px, #ffbe306f 4px, transparent 8px),
+      radial-gradient(circle at 41px 8px, #eefee1 1px, #8ef75c 2px, #5ae34d6f 4px, transparent 8px),
+      radial-gradient(circle at 57px 3px, #fff4da 1px, #ff6944 2px, #ff361f73 4px, transparent 8px);
   }
 }
 
