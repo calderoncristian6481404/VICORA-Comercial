@@ -37,7 +37,7 @@ test('La importación usa una sola inserción, sin upsert, conserva el control d
  assert.match(source,/await vicoraExigirSuscripcionVigente\(\)/);
  assert.match(source,/db\.from\('productos'\)\.insert\(payload\)/);
  assert.doesNotMatch(source,/\.upsert\(/);
- assert.match(page,/productos-importar\.js\?v=20261221-precios-excel-v1/);
+ assert.match(page,/productos-importar\.js\?v=20261221-costos-excel-v1/);
  assert.match(page,/Guardar y agregar otro/);assert.match(page,/event\.submitter===otro/);
 });
 test('La vista previa con errores bloquea el guardado antes de llegar a la base',async()=>{
@@ -63,4 +63,17 @@ test('Actualizar precios usa códigos de texto e identifica filas que requieren 
  assert.match(es[4].error,/repetido/);
  assert.throws(()=>c.viPreciosValidar([['codigo','precio_venta','Precio de venta'],['00123',1,2]],catalogo),/debe tener/);
  assert.match(page,/onclick="viPreciosOpen\(\)">Actualizar precios desde Excel/);
+});
+
+test('Actualizar costos calcula el precio final con recargo y conserva los códigos',()=>{
+ const c=ctx();
+ const producto={id_producto:'p1',codigo:'00123',nombre:'Pan',estado:'ACTIVO',precio_compra:800,precio_venta:1200};
+ const rows=c.viImportReadCSV('codigo;Precio de costo\n00123;$ 1.000,00','codigo');
+ const [entrada]=c.viPreciosValidar(rows,[producto],c.viRecargoImportado('50'));
+ assert.deepEqual({...entrada.cambio},{id_producto:'p1',codigo:'00123',anterior:1200,nuevo:1500,costo_anterior:800,costo_nuevo:1000});
+ const [redondeo]=c.viPreciosValidar([['codigo','precio_compra'],['00123',0.01]],[producto],50);
+ assert.equal(redondeo.cambio.nuevo,0.02);
+ assert.throws(()=>c.viRecargoImportado(''),/Ingresá el recargo/);
+ assert.throws(()=>c.viRecargoImportado('10000,01'),/entre 0 y 10.000/);
+ assert.match(page,/onclick="viPreciosOpen\(true\)">Actualizar costos desde Excel/);
 });

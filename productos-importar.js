@@ -257,11 +257,30 @@ async function viImportSave(){
  finally{s.busy=false;if(btn.isConnected){file.disabled=false;close.disabled=false;btn.disabled=viImportState!==s;}}
 }
 
-function viPreciosValidar(rows, catalogo) {
- const encabezados = (rows[0] || []).map(viImportHeader);
- const columnas = ['codigo', 'precio_venta'];
+function viRecargoImportado(valor) {
+ if (!String(valor ?? '').trim()) throw Error('Ingresá el recargo sobre el costo.');
+ const recargo = viImportNumber(valor, 2);
+ if (recargo > 10000) throw Error('Ingresá un recargo entre 0 y 10.000 %.');
+ return recargo;
+}
+
+function viCostoImportado(valor) {
+ // Conserva los números nativos y admite importes argentinos de proveedores.
+ const moneda = typeof valor === 'string' && valor.trim().match(/^\$?\s*(\d{1,3}(?:\.\d{3})+|\d+),(\d{1,2})$/);
+ return viImportNumber(moneda ? moneda[1].replaceAll('.', '') + '.' + moneda[2] : valor, 2);
+}
+
+function viPreciosValidar(rows, catalogo, recargo = null) {
+ const costos = recargo !== null;
+ const campo = costos ? 'precio_compra' : 'precio_venta';
+ const encabezados = (rows[0] || []).map(valor => {
+  const encabezado = viImportHeader(valor);
+  if (costos && ['costo','precio_costo','precio_de_costo','costo_nuevo'].includes(encabezado)) return campo;
+  return encabezado;
+ });
+ const columnas = ['codigo', campo];
  if (columnas.some(c => encabezados.filter(h => h === c).length !== 1))
-  throw Error('El archivo debe tener una columna codigo y una columna precio_venta.');
+  throw Error('El archivo debe tener una columna codigo y una columna '+campo+'.');
  const porCodigo = new Map();
  for (const p of catalogo) {
   const clave = String(p.codigo ?? '').trim().toLowerCase();
@@ -273,7 +292,7 @@ function viPreciosValidar(rows, catalogo) {
   const fila = rows[i];
   if (!fila.some(valor => String(valor ?? '').trim())) continue;
   const codigo = fila[encabezados.indexOf('codigo')];
-  const precio = fila[encabezados.indexOf('precio_venta')];
+  const precio = fila[encabezados.indexOf(campo)];
   const entrada = {fila: i + 1, codigo: typeof codigo === 'object' ? '' : String(codigo ?? '').trim()};
   entradas.push(entrada);
   try {
@@ -290,10 +309,21 @@ function viPreciosValidar(rows, catalogo) {
    if (producto.estado !== 'ACTIVO') throw Error('El producto está inactivo.');
    if (precio == null || !String(precio).trim() || typeof precio === 'object')
     throw Error('Ingresá el precio nuevo como número, sin fórmulas.');
-   const nuevo = viImportNumber(precio, 2);
    if (producto.precio_venta == null) throw Error('El producto no tiene un precio anterior verificable.');
    const anterior = viImportNumber(producto.precio_venta, 2);
-   entrada.cambio = {id_producto: producto.id_producto, codigo: producto.codigo, anterior, nuevo};
+   let nuevo = costos ? viCostoImportado(precio) : viImportNumber(precio, 2);
+   const costosLote = {};
+   if (costos) {
+    if (producto.precio_compra == null) throw Error('El producto no tiene un costo anterior verificable.');
+    costosLote.costo_anterior = viImportNumber(producto.precio_compra, 2);
+    costosLote.costo_nuevo = nuevo;
+    const centavos = BigInt(Math.round(nuevo * 100));
+    const factor = 10000n + BigInt(Math.round(recargo * 100));
+    const venta = (centavos * factor + 5000n) / 10000n;
+    if (venta >= 100000000000000n) throw Error('El precio de venta calculado está fuera de rango.');
+    nuevo = Number(venta) / 100;
+   }
+   entrada.cambio = {id_producto: producto.id_producto, codigo: producto.codigo, anterior, nuevo, ...costosLote};
   } catch (error) {
    entrada.error = error.message;
   }
@@ -302,36 +332,77 @@ function viPreciosValidar(rows, catalogo) {
  return entradas;
 }
 
-function viPreciosOpen() {
+function viPreciosOpen(costos = false) {
  if (vicoraBloquearEdicion()) return;
  const modal = $('productosModal');
  if (!modal) return;
- modal.innerHTML = `<div class="vi-client-overlay"><div class="vi-client-dialog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-label="Actualizar precios desde Excel">
-  <h2>Actualizar precios desde Excel</h2>
-  <p>Usá las columnas <strong>codigo</strong> y <strong>precio_venta</strong> de un Excel (.xlsx) o CSV. Podés usar el archivo de productos y dejar las demás columnas. Guardá los códigos como texto y cargá el precio final sin símbolo de moneda.</p>
-  <label style="display:block;margin:15px 0">Archivo de precios <input id="viPreciosArchivo" type="file" accept=".xlsx,.csv"></label>
+ const titulo = costos ? 'Actualizar costos desde Excel' : 'Actualizar precios desde Excel';
+ modal.innerHTML = `<div class="vi-client-overlay"><div class="vi-client-dialog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-label="${titulo}">
+  <h2>${titulo}</h2>
+  <p>${costos
+   ? 'Subí un Excel (.xlsx) o CSV con las columnas <strong>codigo</strong> y <strong>precio_compra</strong> (o <strong>Precio de costo</strong>). El recargo se aplica a todos los productos de este archivo.'
+   : 'Usá las columnas <strong>codigo</strong> y <strong>precio_venta</strong> de un Excel (.xlsx) o CSV. Podés usar el archivo de productos y dejar las demás columnas. Guardá los códigos como texto y cargá el precio final sin símbolo de moneda.'}</p>
+  ${costos ? '<div style="padding:12px;margin-top:12px;background:#fff2df;border-radius:10px;color:#623616"><label for="viCostosRecargo"><strong>Recargo sobre el costo (%)</strong></label> <input id="viCostosRecargo" type="text" inputmode="decimal" placeholder="Ej.: 50" style="width:105px"><p style="margin:6px 0">Con 50%, un costo de $1.000 da un precio de venta de $1.500.</p><label><input id="viCostosGuardar" type="checkbox"> Guardar como predeterminado en este navegador</label></div>' : ''}
+
+  <label style="display:block;margin:15px 0">${costos ? 'Archivo de costos' : 'Archivo de precios'} <input id="viPreciosArchivo" type="file" accept=".xlsx,.csv"></label>
   <p id="viPreciosEstado" role="status">Seleccioná un archivo para revisar los cambios.</p>
   <div id="viPreciosVista" style="max-height:310px;overflow:auto"></div>
-  <div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="viPreciosCerrar">Cerrar</button><button type="button" class="vi-client-btn" id="viPreciosConfirmar" disabled>Confirmar precios</button></div>
+  <div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="viPreciosCerrar">Cerrar</button><button type="button" class="vi-client-btn" id="viPreciosConfirmar" disabled>${costos ? 'Confirmar costos y precios' : 'Confirmar precios'}</button></div>
  </div></div>`;
  const archivo = $('viPreciosArchivo'), estado = $('viPreciosEstado'), vista = $('viPreciosVista');
  const confirmar = $('viPreciosConfirmar'), cerrar = $('viPreciosCerrar');
  const negocioId = perfil.id_negocio;
- let cambios = [];
+ const campoRecargo = costos ? $('viCostosRecargo') : null;
+ const guardarRecargo = costos ? $('viCostosGuardar') : null;
+ const claveRecargo = 'vicora.productos.recargoExcel.' + negocioId;
+ if (costos) {
+  try { campoRecargo.value = localStorage.getItem(claveRecargo) || ''; } catch (_) {}
+ }
+ let cambios = [], datos = null, recargo = null;
  const vigente = () => estado.isConnected && perfil?.id_negocio === negocioId;
  cerrar.onclick = cerrarProductoModal;
 
- archivo.onchange = async () => {
-  const file = archivo.files[0];
+ function revisar() {
   cambios = [];
   confirmar.disabled = true;
   vista.innerHTML = '';
+  if (!datos) return;
+  try {
+   recargo = costos ? viRecargoImportado(campoRecargo.value) : null;
+   const entradas = viPreciosValidar(datos.rows, datos.catalogo, recargo);
+   const errores = entradas.filter(e => e.error);
+   const modificadas = entradas.filter(e => e.cambio && (e.cambio.anterior !== e.cambio.nuevo ||
+    (costos && e.cambio.costo_anterior !== e.cambio.costo_nuevo)));
+   cambios = modificadas.map(e => e.cambio);
+   const sinCambios = entradas.length - errores.length - cambios.length;
+   estado.textContent = cambios.length + ' cambios · ' + sinCambios + ' sin cambios · ' + errores.length +
+    ' con errores.' + (errores.length ? ' Corregí el archivo antes de confirmar.' : '');
+   const moneda = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS'});
+   const filas = [...errores, ...modificadas];
+   const campos = costos ? ['costo_anterior','costo_nuevo','anterior','nuevo'] : ['anterior','nuevo'];
+   const celdasCosto = costos ? '<th>Costo anterior</th><th>Costo nuevo</th>' : '';
+   vista.innerHTML = filas.length ? '<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Producto</th>'+celdasCosto+'<th>Precio anterior</th><th>Precio nuevo</th><th>Estado</th></tr></thead><tbody>' +
+    filas.slice(0,100).map(e => '<tr><td>'+e.fila+'</td><td>'+esc(e.codigo)+'</td><td>'+esc(e.nombre || '—')+'</td>'+
+     campos.map(c => '<td>'+(e.cambio ? moneda.format(e.cambio[c]) : '—')+'</td>').join('')+
+     '<td>'+esc(e.error || 'Para actualizar')+'</td></tr>').join('')+'</tbody></table>'+
+     (filas.length > 100 ? '<p>Se muestran hasta 100 filas, con los errores primero. Se revisó el archivo completo.</p>' : '') : '';
+   confirmar.disabled = errores.length > 0 || !cambios.length;
+  } catch (error) {
+   estado.textContent = 'No se pudo revisar: ' + (error.message || error);
+  }
+ }
+ if (costos) campoRecargo.oninput = revisar;
+
+ archivo.onchange = async () => {
+  const file = archivo.files[0];
+  datos = null;
+  revisar();
   if (!file) {
    estado.textContent = 'Seleccioná un archivo para revisar los cambios.';
    return;
   }
   archivo.disabled = true;
-  estado.textContent = 'Revisando precios…';
+  estado.textContent = 'Revisando archivo…';
   try {
    if (file.size > VI_IMPORT_BYTES) throw Error('El archivo supera 8 MB.');
    let rows;
@@ -341,21 +412,8 @@ function viPreciosOpen() {
    await vicoraExigirSuscripcionVigente();
    const catalogo = await obtenerProductosDB();
    if (!vigente()) return;
-   const entradas = viPreciosValidar(rows, catalogo);
-   const errores = entradas.filter(e => e.error);
-   const modificadas = entradas.filter(e => e.cambio && e.cambio.anterior !== e.cambio.nuevo);
-   cambios = modificadas.map(e => e.cambio);
-   const sinCambios = entradas.length - errores.length - cambios.length;
-   estado.textContent = cambios.length + ' cambios · ' + sinCambios + ' sin cambios · ' + errores.length +
-    ' con errores.' + (errores.length ? ' Corregí el archivo antes de confirmar.' : '');
-   const moneda = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS'});
-   const filas = [...errores, ...modificadas];
-   vista.innerHTML = filas.length ? '<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Producto</th><th>Precio anterior</th><th>Precio nuevo</th><th>Estado</th></tr></thead><tbody>' +
-    filas.slice(0,100).map(e => '<tr><td>'+e.fila+'</td><td>'+esc(e.codigo)+'</td><td>'+esc(e.nombre || '—')+'</td><td>'+
-     (e.cambio ? moneda.format(e.cambio.anterior) : '—')+'</td><td>'+ (e.cambio ? moneda.format(e.cambio.nuevo) : '—')+
-     '</td><td>'+esc(e.error || 'Para actualizar')+'</td></tr>').join('')+'</tbody></table>'+
-     (filas.length > 100 ? '<p>Se muestran hasta 100 filas, con los errores primero. Se revisó el archivo completo.</p>' : '') : '';
-   confirmar.disabled = errores.length > 0 || !cambios.length;
+   datos = {rows, catalogo};
+   revisar();
   } catch (error) {
    if (vigente()) estado.textContent = 'No se pudo revisar: ' + (error.message || error);
   } finally {
@@ -366,28 +424,44 @@ function viPreciosOpen() {
  confirmar.onclick = async () => {
   if (confirmar.disabled || !cambios.length || !vigente() || vicoraBloquearEdicion()) return;
   confirmar.disabled = archivo.disabled = cerrar.disabled = true;
+  if (costos) campoRecargo.disabled = guardarRecargo.disabled = true;
   const lote = cambios;
+  const ajuste = recargo;
+  const recordar = costos && guardarRecargo.checked;
   let reintentar = true;
   try {
-   if (!await confirmarVicora('Confirmar precios', '¿Actualizar el precio de venta de '+lote.length+' productos? El stock y el costo quedan igual.')) return;
+   const mensaje = costos
+    ? '¿Actualizar el costo y el precio de venta de '+lote.length+' productos con un recargo del '+ajuste+' %?'
+    : '¿Actualizar el precio de venta de '+lote.length+' productos?';
+   if (!await confirmarVicora(costos ? 'Confirmar costos y precios' : 'Confirmar precios', mensaje)) return;
    await vicoraExigirSuscripcionVigente();
    if (!vigente()) return;
-   estado.textContent = 'Guardando precios…';
+   estado.textContent = 'Guardando cambios…';
    reintentar = false;
-   const {data,error} = await db.rpc('vicora_actualizar_precios_productos', {p_negocio:negocioId,p_cambios:lote});
+   const parametros = {p_negocio:negocioId,p_cambios:lote};
+   if (costos) parametros.p_recargo = ajuste;
+   const rpc = costos ? 'vicora_actualizar_costos_productos' : 'vicora_actualizar_precios_productos';
+   const {data,error} = await db.rpc(rpc, parametros);
    if (error) throw error;
    if (data !== lote.length) throw Error('El resultado del lote no se pudo confirmar.');
+   datos = null;
    cambios = [];
+   let aviso = '';
+   if (recordar) {
+    try {localStorage.setItem(claveRecargo, String(ajuste));}
+    catch (_) {aviso = ' El navegador no guardó el recargo predeterminado.';}
+   }
    if (vigente()) {
     archivo.value = '';
     vista.innerHTML = '';
-    estado.textContent = 'Precios actualizados: '+data+' productos.';
+    estado.textContent = (costos ? 'Costos y precios actualizados: ' : 'Precios actualizados: ')+data+' productos.'+aviso;
     await recargarProductos();
-    notificarVicora('Precios actualizados', data+' productos actualizados.','exito');
+    notificarVicora(costos ? 'Costos y precios actualizados' : 'Precios actualizados', data+' productos actualizados.','exito');
    }
   } catch (error) {
    if (vigente()) {
     archivo.value = '';
+    datos = null;
     cambios = [];
     reintentar = false;
     estado.textContent = 'No se pudo completar: '+(error.message || error)+' Seleccioná el archivo nuevamente para actualizar la vista previa.';
@@ -395,6 +469,7 @@ function viPreciosOpen() {
   } finally {
    if (vigente()) {
     archivo.disabled = cerrar.disabled = false;
+    if (costos) campoRecargo.disabled = guardarRecargo.disabled = false;
     confirmar.disabled = !reintentar;
    }
   }
