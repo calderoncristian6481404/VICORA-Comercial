@@ -32,5 +32,6 @@ assert.equal(JSON.parse(saved.get(key)).papel,'80');
 assert.equal(saved.get('cash-warning'),'true');
 ctx.perfil.id_negocio='test-b';assert.equal(ctx.venPreferenciasImpresion().papel,'80');
 saved.set(ctx.venClaveImpresion(),'{broken');assert.equal(ctx.venPreferenciasImpresion().papel,'80');
-assert.match(fs.readFileSync('index.html','utf8'),/ventas\.js\?v=20261208-impresion-a4-80-v1/);
+const version=JSON.parse(fs.readFileSync('tests/fiscal-assets.json','utf8')).version;
+assert.ok(fs.readFileSync('index.html','utf8').includes('ventas.js?v='+version+'"'));
 console.log('SALES_PRINT_A4_80_REGRESSIONS_PASS');

@@ -108,10 +108,54 @@ s.textContent+=`
 #venModal #venAnular:hover:not(:disabled){background:#991b1b!important;border-color:#991b1b!important}
 #venModal #venElegirComun:focus-visible,#venModal #venElegirArca:focus-visible,#venModal #venElegirMasTarde:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
 `;document.head.appendChild(s);}
-async function mostrarVentas(boton){venVisibles=15;seleccionar(boton);venCss();$('contenidoPrincipal').innerHTML=`<div class="module-header"><div><h1 class="page-title">Ventas</h1><p class="page-subtitle">Registro y seguimiento de ventas · ${esc(negocio.nombre)}</p></div><div class="ven-row"><button class="vi-client-btn alt" id="venConfigPrint">⚙ Impresión</button><button class="vi-client-btn" id="venNueva">+ Nueva venta</button></div></div><div class="ven-card"><div class="ven-row"><div class="ven-field"><label class="ven-label" for="venBuscar">Buscar por número o cliente</label><input id="venBuscar" class="ven-input" placeholder="Ej.: VEN-000001"></div><div><label class="ven-label" for="venFiltro">Estado</label><select id="venFiltro" class="ven-select"><option value="">Todos</option><option>BORRADOR</option><option>CONFIRMADA</option><option>ANULADA</option></select></div><button class="vi-client-btn alt" id="venRecargar">Actualizar</button></div><div class="ven-muted" id="venContador" style="margin:14px 0">Cargando ventas...</div><div class="ven-table" id="venTabla"></div></div><div id="venModal"></div>`;
-$('venConfigPrint').onclick=venConfigImpresion;$('venNueva').onclick=venNueva;$('venRecargar').onclick=venCargar;$('venBuscar').oninput=()=>{venVisibles=15;venPintar();};$('venFiltro').onchange=()=>{venVisibles=15;venPintar();};await venCargar();}
-async function venCargar(){const t=$('venTabla');if(!t)return;t.innerHTML='<div class="ven-empty">Cargando...</div>';try{await venAcceso();const {data,error}=await db.from('ventas').select('id_venta,fecha_venta,cliente,total,modalidad_cobro,estado,cobrado_inicial').eq('id_negocio',perfil.id_negocio).order('fecha_venta',{ascending:false}).limit(500);if(error)throw error;ventasUI.lista=data||[];venPintar();}catch(e){t.innerHTML=`<div class="ven-empty">${esc(venError(e))}</div>`;venToast('No se pudieron cargar las ventas',venError(e),'error');}}
-function venPintar(){const t=$('venTabla');if(!t)return;const q=($('venBuscar')?.value||'').toLocaleLowerCase(),estado=$('venFiltro')?.value||'';const lista=ventasUI.lista.filter(v=>(!estado||v.estado===estado)&&(!q||`${v.id_venta} ${v.cliente}`.toLocaleLowerCase().includes(q)));$('venContador').textContent=`Mostrando ${Math.min(venVisibles,lista.length)} de ${lista.length} ventas (últimas 500)`;t.innerHTML=lista.length?`<table class="ven-list"><thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Modalidad</th><th>Estado</th><th>Acción</th></tr></thead><tbody>${lista.slice(0,venVisibles).map(v=>`<tr><td><strong>${esc(v.id_venta)}</strong></td><td>${esc(venFecha(v.fecha_venta))}</td><td>${esc(v.cliente)}</td><td>${venDinero(v.total)}</td><td>${esc(v.modalidad_cobro)}</td><td>${venEstado(v.estado)}</td><td><button class="vi-client-btn alt" data-ven-ver="${esc(v.id_venta)}">Ver</button></td></tr>`).join('')}</tbody></table>`:'<div class="ven-empty">No hay ventas para mostrar.</div>';if(lista.length>venVisibles)t.insertAdjacentHTML('beforeend',`<div class="vicora-ver-mas"><button class="vi-client-btn alt" onclick="venVerMas()">Ver más</button></div>`);t.querySelectorAll('[data-ven-ver]').forEach(b=>b.onclick=()=>venDetalle(b.dataset.venVer));}
+const venEstadosFacturacion = {
+  FACTURADA: 'Facturada',
+  SIN_FACTURAR: 'Sin facturar',
+  PENDIENTE: 'Pendiente de verificación',
+};
+let venCargaActual = 0;
+
+async function mostrarVentas(boton){venVisibles=15;seleccionar(boton);venCss();$('contenidoPrincipal').innerHTML=`<div class="module-header"><div><h1 class="page-title">Ventas</h1><p class="page-subtitle">Registro y seguimiento de ventas · ${esc(negocio.nombre)}</p></div><div class="ven-row"><button class="vi-client-btn alt" id="venConfigPrint">⚙ Impresión</button><button class="vi-client-btn" id="venNueva">+ Nueva venta</button></div></div><div class="ven-card"><div class="ven-row"><div class="ven-field"><label class="ven-label" for="venBuscar">Buscar por número o cliente</label><input id="venBuscar" class="ven-input" placeholder="Ej.: VEN-000001"></div><div><label class="ven-label" for="venFiltro">Estado</label><select id="venFiltro" class="ven-select"><option value="">Todos</option><option>BORRADOR</option><option>CONFIRMADA</option><option>ANULADA</option></select></div><div><label class="ven-label" for="venFiltroFiscal">Facturación</label><select id="venFiltroFiscal" class="ven-select"><option value="">Todas</option>${Object.entries(venEstadosFacturacion).map(([valor, texto])=>`<option value="${valor}">${texto}</option>`).join('')}</select></div><button class="vi-client-btn alt" id="venRecargar">Actualizar</button></div><div class="ven-muted" id="venContador" style="margin:14px 0">Cargando ventas...</div><div class="ven-table" id="venTabla"></div></div><div id="venModal"></div>`;
+$('venConfigPrint').onclick=venConfigImpresion;$('venNueva').onclick=venNueva;$('venRecargar').onclick=venCargar;$('venBuscar').oninput=()=>{venVisibles=15;venPintar();};$('venFiltro').onchange=()=>{venVisibles=15;venPintar();};$('venFiltroFiscal').onchange=()=>{venVisibles=15;venPintar();};await venCargar();}
+async function venCargar() {
+  const tabla = $('venTabla');
+  if (!tabla) return;
+  const carga = ++venCargaActual;
+  const vigente = () => carga === venCargaActual && $('venTabla') === tabla;
+  tabla.innerHTML = '<div class="ven-empty">Cargando...</div>';
+  try {
+    await venAcceso();
+    const negocioId = perfil.id_negocio;
+    const {data, error} = await db.from('ventas')
+      .select('id_venta,fecha_venta,cliente,total,modalidad_cobro,estado,cobrado_inicial')
+      .eq('id_negocio', negocioId).order('fecha_venta', {ascending: false}).limit(500);
+    if (error) throw error;
+    if (!vigente() || perfil?.id_negocio !== negocioId) return;
+    const ventas = data || [];
+    const estados = new Map();
+    if (ventas.length) {
+      try {
+        const respuesta = await db.rpc('vicora_estado_facturacion_ventas', {
+          p_negocio: negocioId, p_ventas: ventas.map(venta => venta.id_venta),
+        });
+        if (!respuesta.error && Array.isArray(respuesta.data)) {
+          for (const fila of respuesta.data) estados.set(fila.id_venta, fila.estado_fiscal);
+        }
+      } catch (_) { /* Las ventas siguen visibles con facturación pendiente de verificación. */ }
+    }
+    if (!vigente() || perfil?.id_negocio !== negocioId) return;
+    ventasUI.lista = ventas.map(venta => {
+      const estado = estados.get(venta.id_venta);
+      return {...venta, estadoFiscal: Object.hasOwn(venEstadosFacturacion, estado) ? estado : 'PENDIENTE'};
+    });
+    venPintar();
+  } catch (error) {
+    if (!vigente()) return;
+    tabla.innerHTML = `<div class="ven-empty">${esc(venError(error))}</div>`;
+    venToast('No se pudieron cargar las ventas', venError(error), 'error');
+  }
+}
+function venPintar(){const t=$('venTabla');if(!t)return;const q=($('venBuscar')?.value||'').toLocaleLowerCase(),estado=$('venFiltro')?.value||'';const fiscal=$('venFiltroFiscal')?.value||'';const lista=ventasUI.lista.filter(v=>(!fiscal||(v.estadoFiscal||'PENDIENTE')===fiscal)&&(!estado||v.estado===estado)&&(!q||`${v.id_venta} ${v.cliente}`.toLocaleLowerCase().includes(q)));$('venContador').textContent=`Mostrando ${Math.min(venVisibles,lista.length)} de ${lista.length} ventas (últimas 500)`;t.innerHTML=lista.length?`<table class="ven-list"><thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Modalidad</th><th>Estado</th><th>Facturación</th><th>Acción</th></tr></thead><tbody>${lista.slice(0,venVisibles).map(v=>`<tr><td><strong>${esc(v.id_venta)}</strong></td><td>${esc(venFecha(v.fecha_venta))}</td><td>${esc(v.cliente)}</td><td>${venDinero(v.total)}</td><td>${esc(v.modalidad_cobro)}</td><td>${venEstado(v.estado)}</td><td>${venEstadosFacturacion[v.estadoFiscal] || venEstadosFacturacion.PENDIENTE}</td><td><button class="vi-client-btn alt" data-ven-ver="${esc(v.id_venta)}">Ver</button></td></tr>`).join('')}</tbody></table>`:'<div class="ven-empty">No hay ventas para mostrar.</div>';if(lista.length>venVisibles)t.insertAdjacentHTML('beforeend',`<div class="vicora-ver-mas"><button class="vi-client-btn alt" onclick="venVerMas()">Ver más</button></div>`);t.querySelectorAll('[data-ven-ver]').forEach(b=>b.onclick=()=>venDetalle(b.dataset.venVer));}
 async function venCatalogos(){await venAcceso();const [a,b]=await Promise.all([db.from('productos').select('id_producto,codigo,nombre,precio_venta,stock,unidad_medida,estado').eq('id_negocio',perfil.id_negocio).eq('estado','ACTIVO').order('nombre'),db.from('clientes').select('id_cliente,nombre,apellido,estado').eq('id_negocio',perfil.id_negocio).eq('estado','ACTIVO').order('nombre')]);if(a.error)throw a.error;if(b.error)throw b.error;ventasUI.productos=a.data||[];ventasUI.clientes=b.data||[];}
 async function venNueva(){if(vicoraBloquearEdicion())return;try{await vicoraExigirSuscripcionVigente();await venCatalogos();ventasUI.carrito=[];ventasUI.modalidad='CONTADO';ventasUI.cliente='';ventasUI.descuento=0;ventasUI.anticipo=0;ventasUI.medio='EFECTIVO';venFormulario();}catch(e){venToast('No se pudo abrir Nueva venta',venError(e),'error');}}
 function venSubtotal(){return venN(ventasUI.carrito.reduce((s,p)=>s+venN(p.cantidad*p.precio),0));}
