@@ -107,6 +107,17 @@ s.textContent+=`
 #venModal #venAnular{background:#b91c1c!important;color:#fff!important;border:1px solid #b91c1c!important}
 #venModal #venAnular:hover:not(:disabled){background:#991b1b!important;border-color:#991b1b!important}
 #venModal #venElegirComun:focus-visible,#venModal #venElegirArca:focus-visible,#venModal #venElegirMasTarde:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.ven-fiscal-month{margin:0 0 18px;padding:18px;border:1px solid #ecd7c2;border-radius:16px;background:#fffaf3;color:#442b1d}
+.ven-fiscal-month__head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.ven-fiscal-month__head h2{margin:0;font-size:19px;color:#6c361b}
+.ven-fiscal-month__head input{max-width:100%;background:#fffdf8;color:#55301a}
+.ven-fiscal-month__cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;margin-top:14px}
+.ven-fiscal-month__card{display:grid;gap:6px;padding:12px;border:1px solid #efcfae;border-radius:11px;background:#ffedd9;color:#713619;min-width:0}
+.ven-fiscal-month__card--credit{background:#fce8e4;color:#802d26;border-color:#efc4bb}
+.ven-fiscal-month__card--net{background:#ffe2a5;color:#593004;border-color:#eac578}
+.ven-fiscal-month__card strong{font-size:clamp(17px,2vw,23px);overflow-wrap:anywhere}
+.ven-fiscal-month__card small{font-size:12px}
+.ven-fiscal-month__notice{margin:12px 0 0;font-size:13px;color:#694731}
 `;document.head.appendChild(s);}
 const venEstadosFacturacion = {
   FACTURADA: 'Facturada',
@@ -115,8 +126,60 @@ const venEstadosFacturacion = {
 };
 let venCargaActual = 0;
 
-async function mostrarVentas(boton){venVisibles=15;seleccionar(boton);venCss();$('contenidoPrincipal').innerHTML=`<div class="module-header"><div><h1 class="page-title">Ventas</h1><p class="page-subtitle">Registro y seguimiento de ventas · ${esc(negocio.nombre)}</p></div><div class="ven-row"><button class="vi-client-btn alt" id="venConfigPrint">⚙ Impresión</button><button class="vi-client-btn" id="venNueva">+ Nueva venta</button></div></div><div class="ven-card"><div class="ven-row"><div class="ven-field"><label class="ven-label" for="venBuscar">Buscar por número o cliente</label><input id="venBuscar" class="ven-input" placeholder="Ej.: VEN-000001"></div><div><label class="ven-label" for="venFiltro">Estado</label><select id="venFiltro" class="ven-select"><option value="">Todos</option><option>BORRADOR</option><option>CONFIRMADA</option><option>ANULADA</option></select></div><div><label class="ven-label" for="venFiltroFiscal">Facturación</label><select id="venFiltroFiscal" class="ven-select"><option value="">Todas</option>${Object.entries(venEstadosFacturacion).map(([valor, texto])=>`<option value="${valor}">${texto}</option>`).join('')}</select></div><button class="vi-client-btn alt" id="venRecargar">Actualizar</button></div><div class="ven-muted" id="venContador" style="margin:14px 0">Cargando ventas...</div><div class="ven-table" id="venTabla"></div></div><div id="venModal"></div>`;
+async function mostrarVentas(boton){venVisibles=15;seleccionar(boton);venCss();$('contenidoPrincipal').innerHTML=`<div class="module-header"><div><h1 class="page-title">Ventas</h1><p class="page-subtitle">Registro y seguimiento de ventas · ${esc(negocio.nombre)}</p></div><div class="ven-row"><button class="vi-client-btn alt" id="venConfigPrint">⚙ Impresión</button><button class="vi-client-btn" id="venNueva">+ Nueva venta</button></div></div><section class="ven-fiscal-month" aria-labelledby="venResumenFiscalTitulo">
+ <div class="ven-fiscal-month__head">
+  <h2 id="venResumenFiscalTitulo">Facturación del mes</h2>
+  <div><label class="ven-label" for="venMesFiscal">Mes de emisión</label><input id="venMesFiscal" class="ven-input" type="month" min="2000-01" max="2099-12" placeholder="AAAA-MM"></div>
+ </div>
+ <div id="venResumenFiscal" aria-live="polite"></div>
+</section><div class="ven-card"><div class="ven-row"><div class="ven-field"><label class="ven-label" for="venBuscar">Buscar por número o cliente</label><input id="venBuscar" class="ven-input" placeholder="Ej.: VEN-000001"></div><div><label class="ven-label" for="venFiltro">Estado</label><select id="venFiltro" class="ven-select"><option value="">Todos</option><option>BORRADOR</option><option>CONFIRMADA</option><option>ANULADA</option></select></div><div><label class="ven-label" for="venFiltroFiscal">Facturación</label><select id="venFiltroFiscal" class="ven-select"><option value="">Todas</option>${Object.entries(venEstadosFacturacion).map(([valor, texto])=>`<option value="${valor}">${texto}</option>`).join('')}</select></div><button class="vi-client-btn alt" id="venRecargar">Actualizar</button></div><div class="ven-muted" id="venContador" style="margin:14px 0">Cargando ventas...</div><div class="ven-table" id="venTabla"></div></div><div id="venModal"></div>`;
+const mesFiscal=$('venMesFiscal');
+const fechaFiscal=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit'});
+const partesFiscal=Object.fromEntries(fechaFiscal.formatToParts().map(({type,value})=>[type,value]));
+mesFiscal.value=partesFiscal.year+'-'+partesFiscal.month;
+mesFiscal.onchange=()=>venCargarResumenFiscal();
 $('venConfigPrint').onclick=venConfigImpresion;$('venNueva').onclick=venNueva;$('venRecargar').onclick=venCargar;$('venBuscar').oninput=()=>{venVisibles=15;venPintar();};$('venFiltro').onchange=()=>{venVisibles=15;venPintar();};$('venFiltroFiscal').onchange=()=>{venVisibles=15;venPintar();};await venCargar();}
+let venResumenFiscalSolicitud = 0;
+
+async function venCargarResumenFiscal() {
+  const panel = $('venResumenFiscal');
+  const selector = $('venMesFiscal');
+  if (!panel || !selector) return;
+  const solicitud = ++venResumenFiscalSolicitud;
+  const mes = selector.value;
+  const negocioId = perfil?.id_negocio;
+  const vigente = () => solicitud === venResumenFiscalSolicitud
+    && $('venResumenFiscal') === panel && perfil?.id_negocio === negocioId;
+  const aviso = mensaje => {
+    panel.innerHTML = '<p class="ven-fiscal-month__notice"></p>';
+    panel.firstElementChild.textContent = mensaje;
+  };
+  if (!/^(?:20[0-9]{2})-(?:0[1-9]|1[0-2])$/.test(mes)) {
+    aviso('Seleccioná un mes válido.');
+    return;
+  }
+  aviso('Consultando facturación…');
+  try {
+    const {data, error} = await db.rpc('vicora_resumen_facturacion_mes', {
+      p_negocio: negocioId, p_mes: mes + '-01',
+    });
+    if (!vigente()) return;
+    const total = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    const campos = ['facturas', 'notas_credito', 'facturado_centavos', 'creditos_centavos', 'neto_centavos'];
+    if (error || !total || campos.some(k => total[k] == null || !Number.isSafeInteger(Number(total[k])))) {
+      aviso('No se pudo consultar la facturación. Usá Actualizar para reintentar.');
+      return;
+    }
+    panel.innerHTML = `<div class="ven-fiscal-month__cards">
+      <div class="ven-fiscal-month__card"><span>Facturas autorizadas</span><strong>${venDinero(Number(total.facturado_centavos) / 100)}</strong><small>${Number(total.facturas)} comprobantes</small></div>
+      <div class="ven-fiscal-month__card ven-fiscal-month__card--credit"><span>Notas de crédito</span><strong>${venDinero(Number(total.creditos_centavos) / 100)}</strong><small>${Number(total.notas_credito)} comprobantes</small></div>
+      <div class="ven-fiscal-month__card ven-fiscal-month__card--net"><span>Total neto facturado</span><strong>${venDinero(Number(total.neto_centavos) / 100)}</strong><small>Facturas menos notas de crédito</small></div>
+    </div><p class="ven-fiscal-month__notice">Comprobantes autorizados por ARCA, según su fecha de emisión.</p>`;
+  } catch (_) {
+    if (vigente()) aviso('No se pudo consultar la facturación. Usá Actualizar para reintentar.');
+  }
+}
+
 async function venCargar() {
   const tabla = $('venTabla');
   if (!tabla) return;
@@ -125,6 +188,8 @@ async function venCargar() {
   tabla.innerHTML = '<div class="ven-empty">Cargando...</div>';
   try {
     await venAcceso();
+    if (!vigente()) return;
+    void venCargarResumenFiscal();
     const negocioId = perfil.id_negocio;
     const {data, error} = await db.from('ventas')
       .select('id_venta,fecha_venta,cliente,total,modalidad_cobro,estado,cobrado_inicial')
