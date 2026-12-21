@@ -1,8 +1,8 @@
 {
-  "version": "20261221-estado-facturacion-v1",
+  "version": "20261221-resumen-facturacion-v1",
   "files": {
     "arca.js": "3bcd1359fb643ddc32fc137ba88ce2492133677316ac20595270965884eb23c1",
-    "ventas.js": "2586c193f7e6a234ddd7bfbbb525e514033c331003e96abf3d5fe84ba50c6dbe",
+    "ventas.js": "b69ab4b4dc6f96c561550670e674ca202dbc023ebb485db7fd043301fc278402",
     "fiscal-onboarding.js": "5bb8cd2c1bc0e02077673bda158e1d2bd0fd51a70b9f155e90b8984e2a224743"
   }
 }
