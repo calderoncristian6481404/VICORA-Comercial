@@ -27,9 +27,9 @@ function viImportCSV(text,delim){
  if(out.length>VI_IMPORT_MAX+1)throw Error('Máximo 5.000 filas por archivo.');
  return out;
 }
-function viImportReadCSV(text){
+function viImportReadCSV(text, columnaRequerida='nombre'){
  for(const d of [';',',','\t']){
-  try{const rows=viImportCSV(text,d);if(rows[0]?.map(viImportHeader).includes('nombre')&&rows[0].length>1)return rows;}catch(e){if(d==='\t')throw e;}
+  try{const rows=viImportCSV(text,d);if(rows[0]?.map(viImportHeader).includes(columnaRequerida)&&rows[0].length>1)return rows;}catch(e){if(d==='\t')throw e;}
  }
  throw Error('No se reconoció el encabezado del CSV. Usá la plantilla de VICORA.');
 }
@@ -255,4 +255,148 @@ async function viImportSave(){
   notificarVicora('Importación completada',payload.length+' productos registrados.','exito');
  }catch(e){viImportState=null;status.textContent=(attempted?'No se pudo confirmar el resultado. Actualizá el catálogo antes de reintentar. ':'No se importaron productos. ')+String(e.message||e);}
  finally{s.busy=false;if(btn.isConnected){file.disabled=false;close.disabled=false;btn.disabled=viImportState!==s;}}
+}
+
+function viPreciosValidar(rows, catalogo) {
+ const encabezados = (rows[0] || []).map(viImportHeader);
+ const columnas = ['codigo', 'precio_venta'];
+ if (columnas.some(c => encabezados.filter(h => h === c).length !== 1))
+  throw Error('El archivo debe tener una columna codigo y una columna precio_venta.');
+ const porCodigo = new Map();
+ for (const p of catalogo) {
+  const clave = String(p.codigo ?? '').trim().toLowerCase();
+  if (clave) porCodigo.set(clave, porCodigo.has(clave) ? null : p);
+ }
+ const vistos = new Set();
+ const entradas = [];
+ for (let i = 1; i < rows.length; i++) {
+  const fila = rows[i];
+  if (!fila.some(valor => String(valor ?? '').trim())) continue;
+  const codigo = fila[encabezados.indexOf('codigo')];
+  const precio = fila[encabezados.indexOf('precio_venta')];
+  const entrada = {fila: i + 1, codigo: typeof codigo === 'object' ? '' : String(codigo ?? '').trim()};
+  entradas.push(entrada);
+  try {
+   if (!entrada.codigo || entrada.codigo.length > 250 || /[\u0000-\u001f]/.test(entrada.codigo))
+    throw Error('Ingresá un código válido.');
+   if (typeof codigo === 'number' && (!Number.isSafeInteger(codigo) || codigo < 0 || String(codigo).length > 15))
+    throw Error('Guardá el código completo como texto.');
+   const clave = entrada.codigo.toLowerCase();
+   if (vistos.has(clave)) throw Error('Código repetido en el archivo.');
+   vistos.add(clave);
+   const producto = porCodigo.get(clave);
+   if (!producto) throw Error(producto === null ? 'Código ambiguo en el catálogo.' : 'Código no encontrado.');
+   entrada.nombre = producto.nombre;
+   if (producto.estado !== 'ACTIVO') throw Error('El producto está inactivo.');
+   if (precio == null || !String(precio).trim() || typeof precio === 'object')
+    throw Error('Ingresá el precio nuevo como número, sin fórmulas.');
+   const nuevo = viImportNumber(precio, 2);
+   if (producto.precio_venta == null) throw Error('El producto no tiene un precio anterior verificable.');
+   const anterior = viImportNumber(producto.precio_venta, 2);
+   entrada.cambio = {id_producto: producto.id_producto, codigo: producto.codigo, anterior, nuevo};
+  } catch (error) {
+   entrada.error = error.message;
+  }
+ }
+ if (!entradas.length) throw Error('El archivo no contiene precios para revisar.');
+ return entradas;
+}
+
+function viPreciosOpen() {
+ if (vicoraBloquearEdicion()) return;
+ const modal = $('productosModal');
+ if (!modal) return;
+ modal.innerHTML = `<div class="vi-client-overlay"><div class="vi-client-dialog" style="width:min(1000px,100%)" role="dialog" aria-modal="true" aria-label="Actualizar precios desde Excel">
+  <h2>Actualizar precios desde Excel</h2>
+  <p>Usá las columnas <strong>codigo</strong> y <strong>precio_venta</strong> de un Excel (.xlsx) o CSV. Podés usar el archivo de productos y dejar las demás columnas. Guardá los códigos como texto y cargá el precio final sin símbolo de moneda.</p>
+  <label style="display:block;margin:15px 0">Archivo de precios <input id="viPreciosArchivo" type="file" accept=".xlsx,.csv"></label>
+  <p id="viPreciosEstado" role="status">Seleccioná un archivo para revisar los cambios.</p>
+  <div id="viPreciosVista" style="max-height:310px;overflow:auto"></div>
+  <div class="vi-client-footer"><button type="button" class="vi-client-btn alt" id="viPreciosCerrar">Cerrar</button><button type="button" class="vi-client-btn" id="viPreciosConfirmar" disabled>Confirmar precios</button></div>
+ </div></div>`;
+ const archivo = $('viPreciosArchivo'), estado = $('viPreciosEstado'), vista = $('viPreciosVista');
+ const confirmar = $('viPreciosConfirmar'), cerrar = $('viPreciosCerrar');
+ const negocioId = perfil.id_negocio;
+ let cambios = [];
+ const vigente = () => estado.isConnected && perfil?.id_negocio === negocioId;
+ cerrar.onclick = cerrarProductoModal;
+
+ archivo.onchange = async () => {
+  const file = archivo.files[0];
+  cambios = [];
+  confirmar.disabled = true;
+  vista.innerHTML = '';
+  if (!file) {
+   estado.textContent = 'Seleccioná un archivo para revisar los cambios.';
+   return;
+  }
+  archivo.disabled = true;
+  estado.textContent = 'Revisando precios…';
+  try {
+   if (file.size > VI_IMPORT_BYTES) throw Error('El archivo supera 8 MB.');
+   let rows;
+   if (/\.xlsx$/i.test(file.name)) rows = await viImportXLSX(await file.arrayBuffer());
+   else if (/\.csv$/i.test(file.name)) rows = viImportReadCSV(await file.text(), 'codigo');
+   else throw Error('Usá un archivo .xlsx o .csv.');
+   await vicoraExigirSuscripcionVigente();
+   const catalogo = await obtenerProductosDB();
+   if (!vigente()) return;
+   const entradas = viPreciosValidar(rows, catalogo);
+   const errores = entradas.filter(e => e.error);
+   const modificadas = entradas.filter(e => e.cambio && e.cambio.anterior !== e.cambio.nuevo);
+   cambios = modificadas.map(e => e.cambio);
+   const sinCambios = entradas.length - errores.length - cambios.length;
+   estado.textContent = cambios.length + ' cambios · ' + sinCambios + ' sin cambios · ' + errores.length +
+    ' con errores.' + (errores.length ? ' Corregí el archivo antes de confirmar.' : '');
+   const moneda = new Intl.NumberFormat('es-AR', {style:'currency', currency:'ARS'});
+   const filas = [...errores, ...modificadas];
+   vista.innerHTML = filas.length ? '<table class="vi-client-table"><thead><tr><th>Fila</th><th>Código</th><th>Producto</th><th>Precio anterior</th><th>Precio nuevo</th><th>Estado</th></tr></thead><tbody>' +
+    filas.slice(0,100).map(e => '<tr><td>'+e.fila+'</td><td>'+esc(e.codigo)+'</td><td>'+esc(e.nombre || '—')+'</td><td>'+
+     (e.cambio ? moneda.format(e.cambio.anterior) : '—')+'</td><td>'+ (e.cambio ? moneda.format(e.cambio.nuevo) : '—')+
+     '</td><td>'+esc(e.error || 'Para actualizar')+'</td></tr>').join('')+'</tbody></table>'+
+     (filas.length > 100 ? '<p>Se muestran hasta 100 filas, con los errores primero. Se revisó el archivo completo.</p>' : '') : '';
+   confirmar.disabled = errores.length > 0 || !cambios.length;
+  } catch (error) {
+   if (vigente()) estado.textContent = 'No se pudo revisar: ' + (error.message || error);
+  } finally {
+   if (vigente()) archivo.disabled = false;
+  }
+ };
+
+ confirmar.onclick = async () => {
+  if (confirmar.disabled || !cambios.length || !vigente() || vicoraBloquearEdicion()) return;
+  confirmar.disabled = archivo.disabled = cerrar.disabled = true;
+  const lote = cambios;
+  let reintentar = true;
+  try {
+   if (!await confirmarVicora('Confirmar precios', '¿Actualizar el precio de venta de '+lote.length+' productos? El stock y el costo quedan igual.')) return;
+   await vicoraExigirSuscripcionVigente();
+   if (!vigente()) return;
+   estado.textContent = 'Guardando precios…';
+   reintentar = false;
+   const {data,error} = await db.rpc('vicora_actualizar_precios_productos', {p_negocio:negocioId,p_cambios:lote});
+   if (error) throw error;
+   if (data !== lote.length) throw Error('El resultado del lote no se pudo confirmar.');
+   cambios = [];
+   if (vigente()) {
+    archivo.value = '';
+    vista.innerHTML = '';
+    estado.textContent = 'Precios actualizados: '+data+' productos.';
+    await recargarProductos();
+    notificarVicora('Precios actualizados', data+' productos actualizados.','exito');
+   }
+  } catch (error) {
+   if (vigente()) {
+    archivo.value = '';
+    cambios = [];
+    reintentar = false;
+    estado.textContent = 'No se pudo completar: '+(error.message || error)+' Seleccioná el archivo nuevamente para actualizar la vista previa.';
+   }
+  } finally {
+   if (vigente()) {
+    archivo.disabled = cerrar.disabled = false;
+    confirmar.disabled = !reintentar;
+   }
+  }
+ };
 }
