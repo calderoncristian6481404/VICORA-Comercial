@@ -37,7 +37,7 @@ test('La importación usa una sola inserción, sin upsert, conserva el control d
  assert.match(source,/await vicoraExigirSuscripcionVigente\(\)/);
  assert.match(source,/db\.from\('productos'\)\.insert\(payload\)/);
  assert.doesNotMatch(source,/\.upsert\(/);
- assert.match(page,/productos-importar\.js\?v=20261209-importacion-v1/);
+ assert.match(page,/productos-importar\.js\?v=20261221-precios-excel-v1/);
  assert.match(page,/Guardar y agregar otro/);assert.match(page,/event\.submitter===otro/);
 });
 test('La vista previa con errores bloquea el guardado antes de llegar a la base',async()=>{
@@ -45,4 +45,22 @@ test('La vista previa con errores bloquea el guardado antes de llegar a la base'
  const c=ctx({$:id=>elements[id],vicoraBloquearEdicion:()=>false,db:{from(){writes++;throw Error('no debe consultar')}}});
  vm.runInContext("viImportState={busy:false,entries:[{error:'duplicado'}]}",c);
  await c.viImportSave();assert.equal(writes,0);
+});
+
+test('Actualizar precios usa códigos de texto e identifica filas que requieren revisión',()=>{
+ const c=ctx();
+ const catalogo=[
+  {id_producto:'p1',codigo:'00123',nombre:'Pan',estado:'ACTIVO',precio_venta:10},
+  {id_producto:'p2',codigo:'ABC',nombre:'Café',estado:'INACTIVO',precio_venta:20},
+  {id_producto:'p3',codigo:'XYZ',nombre:'Té',estado:'ACTIVO',precio_venta:30},
+ ];
+ const rows=c.viImportReadCSV('codigo;precio_venta;stock\n00123;12,50;999\nABC;28;3\n123;40;1\nXYZ;;1\n00123;20;1','codigo');
+ const es=c.viPreciosValidar(rows,catalogo);
+ assert.deepEqual({...es[0].cambio},{id_producto:'p1',codigo:'00123',anterior:10,nuevo:12.5});
+ assert.match(es[1].error,/inactivo/);
+ assert.match(es[2].error,/no encontrado/);
+ assert.match(es[3].error,/precio nuevo/);
+ assert.match(es[4].error,/repetido/);
+ assert.throws(()=>c.viPreciosValidar([['codigo','precio_venta','Precio de venta'],['00123',1,2]],catalogo),/debe tener/);
+ assert.match(page,/onclick="viPreciosOpen\(\)">Actualizar precios desde Excel/);
 });
