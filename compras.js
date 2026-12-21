@@ -66,13 +66,20 @@ async function abrirCompraDetalle(id){
  }catch(e){compraAviso('No se pudo abrir la compra',String(e.message||e),'error');}
 }
 function compraProducto(id){return compraProductos.find(p=>p.id_producto===id);}
-function pintarCompraDetalle(){const c=compraSeleccionada;if(!c)return;const borrador=c.estado==='BORRADOR';const total=compraLineas.reduce((s,l)=>s+Math.round(Number(l.cantidad)*Number(l.precio_compra)*100)/100,0);
+function pintarCompraDetalle(){compraVistaPrecios=null;const c=compraSeleccionada;if(!c)return;const borrador=c.estado==='BORRADOR';const total=compraLineas.reduce((s,l)=>s+Math.round(Number(l.cantidad)*Number(l.precio_compra)*100)/100,0);
  const condicion=c.condicion_pago||'CUENTA_CORRIENTE';
  const opcionesCond=[['CUENTA_CORRIENTE','Cuenta corriente'],['CONTADO','Contado'],['PAGO_PARCIAL','Pago parcial']];
  const opcionesMed=[['EFECTIVO','Efectivo'],['TRANSFERENCIA','Transferencia'],['TARJETA','Tarjeta'],['CHEQUE','Cheque'],['OTRO','Otro']];
  const pagoPanel=borrador?`<section style="margin-top:20px;padding:16px;border:1px solid #bfdbfe;background:#f8fbff;border-radius:12px"><h3 style="margin-bottom:12px">Condición de pago</h3><div class="vi-prov-fields"><label>Condición *<select id="compraCondicion" onchange="compraActualizarCamposPago()">${opcionesCond.map(([v,t])=>`<option value="${v}" ${condicion===v?'selected':''}>${t}</option>`).join('')}</select></label><label id="compraMedioCont">Medio de pago *<select id="compraMedio" onchange="compraActualizarCamposPago()"><option value="">Seleccionar...</option>${opcionesMed.map(([v,t])=>`<option value="${v}" ${c.medio_pago_inicial===v?'selected':''}>${t}</option>`).join('')}</select></label><label id="compraOrigenFondosCont" style="display:none">¿De dónde sale el efectivo? *<select id="compraOrigenFondos"><option value="">Seleccionar...</option><option value="CAJA_DIARIA" ${c.origen_fondos_inicial==='CAJA_DIARIA'?'selected':''}>Caja diaria</option><option value="FONDOS_EXTERNOS" ${c.origen_fondos_inicial==='FONDOS_EXTERNOS'?'selected':''}>Fondos externos</option></select></label><label id="compraImporteCont">Anticipo ($) *<input id="compraImporte" type="number" min="0.01" step="0.01" value="${compraEsc(c.importe_pago_inicial||'')}"></label></div><p class="vi-muted" style="margin-top:12px">Contado: se registra el pago completo. Cuenta corriente: queda pendiente. Pago parcial: se registra el anticipo. Guardá la condición antes de confirmar.</p><div class="vi-prov-footer"><button type="button" class="vi-client-btn" id="compraPagoGuardar" onclick="guardarCondicionCompra()">Guardar condición de pago</button></div></section>`:`<section style="margin-top:18px;padding:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px"><h3 style="margin-bottom:8px">Pago de la compra</h3><p>Condición: <strong>${compraEsc(opcionesCond.find(x=>x[0]===condicion)?.[1]||condicion)}</strong></p><p>Pago inicial: <strong>${compraMoney(condicion==='CONTADO'?c.total:c.importe_pago_inicial)}</strong></p><p>Saldo inicial pendiente: <strong>${compraMoney(Math.max(0,Number(c.total||0)-Number(condicion==='CONTADO'?c.total:c.importe_pago_inicial||0)))}</strong></p></section>`;
  const el=$('comprasModal');if(!el)return;
- el.innerHTML=`<div class="vi-prov-overlay"><div class="vi-prov-dialog" style="width:min(950px,100%)" role="dialog" aria-modal="true" aria-label="Detalle de compra"><h2>Compra ${compraEsc(c.id_compra)}</h2><div class="vi-prov-details" style="margin-bottom:18px"><div><small>Proveedor</small><strong>${compraEsc(compraNombreProveedor(c.id_proveedor))}</strong></div><div><small>Fecha</small><strong>${compraFecha(c.fecha_compra)}</strong></div><div><small>Comprobante</small><strong>${compraEsc([c.tipo_comprobante,c.numero_comprobante].filter(Boolean).join(' ')||'—')}</strong></div><div><small>Estado</small><strong>${compraEsc(c.estado)}</strong></div></div><h3 style="margin-bottom:12px">Productos de la compra</h3><div class="vi-client-table-wrap"><table class="vi-client-table" style="min-width:640px"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th>${borrador?'<th>Acción</th>':''}</tr></thead><tbody>${compraLineas.length?compraLineas.map(l=>`<tr><td>${compraEsc(compraProducto(l.id_producto)?.nombre||l.id_producto)}</td><td>${compraEsc(l.cantidad)}</td><td>${compraMoney(l.precio_compra)}</td><td>${compraMoney(Math.round(Number(l.cantidad)*Number(l.precio_compra)*100)/100)}</td>${borrador?`<td><button class="vi-client-btn warn" type="button" data-compra-borrar="${l.numero_linea}" style="padding:7px 10px">Quitar</button></td>`:''}</tr>`).join(''):`<tr><td colspan="${borrador?5:4}" style="text-align:center;color:#64748b">Todavía no hay productos.</td></tr>`}</tbody></table></div><p style="text-align:right;margin-top:15px;font-size:18px"><strong>Total: ${compraMoney(c.estado==='CONFIRMADA'?c.total:total)}</strong></p>${pagoPanel}${borrador?`<div id="compraAgregarContenedor" style="margin-top:18px"></div><p class="vi-muted" style="margin-top:12px">El stock aumenta únicamente cuando confirmás la compra.</p>`:''}<div class="vi-prov-footer"><button class="vi-client-btn alt" type="button" onclick="cerrarCompraModal()">Cerrar</button>${borrador?`<button class="vi-client-btn alt" type="button" onclick="compraMostrarAgregar()">+ Agregar producto</button><button class="vi-client-btn alt" type="button" onclick="viCompraImportOpen()">Importar desde Excel</button><button class="vi-client-btn ok" type="button" onclick="confirmarCompraActual()" ${!compraLineas.length?'disabled':''}>Confirmar compra</button>`:''}${c.estado==='CONFIRMADA'?`<button class="vi-client-btn warn" type="button" onclick="compraAbrirAnulacion()">Anular compra</button>`:''}</div></div></div>`;
+ el.innerHTML=`<div class="vi-prov-overlay"><div class="vi-prov-dialog" style="width:min(950px,100%)" role="dialog" aria-modal="true" aria-label="Detalle de compra"><h2>Compra ${compraEsc(c.id_compra)}</h2><div class="vi-prov-details" style="margin-bottom:18px"><div><small>Proveedor</small><strong>${compraEsc(compraNombreProveedor(c.id_proveedor))}</strong></div><div><small>Fecha</small><strong>${compraFecha(c.fecha_compra)}</strong></div><div><small>Comprobante</small><strong>${compraEsc([c.tipo_comprobante,c.numero_comprobante].filter(Boolean).join(' ')||'—')}</strong></div><div><small>Estado</small><strong>${compraEsc(c.estado)}</strong></div></div><h3 style="margin-bottom:12px">Productos de la compra</h3><div class="vi-client-table-wrap"><table class="vi-client-table" style="min-width:640px"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th>${borrador?'<th>Acción</th>':''}</tr></thead><tbody>${compraLineas.length?compraLineas.map(l=>`<tr><td>${compraEsc(compraProducto(l.id_producto)?.nombre||l.id_producto)}</td><td>${compraEsc(l.cantidad)}</td><td>${compraMoney(l.precio_compra)}</td><td>${compraMoney(Math.round(Number(l.cantidad)*Number(l.precio_compra)*100)/100)}</td>${borrador?`<td><button class="vi-client-btn warn" type="button" data-compra-borrar="${l.numero_linea}" style="padding:7px 10px">Quitar</button></td>`:''}</tr>`).join(''):`<tr><td colspan="${borrador?5:4}" style="text-align:center;color:#64748b">Todavía no hay productos.</td></tr>`}</tbody></table></div><p style="text-align:right;margin-top:15px;font-size:18px"><strong>Total: ${compraMoney(c.estado==='CONFIRMADA'?c.total:total)}</strong></p>${pagoPanel}${borrador && compraLineas.length ? `<section style="margin-top:16px;padding:14px;border:1px solid #edcda7;border-radius:12px;background:#fff4e5;color:#633814">
+ <label><input id="compraActualizarPrecios" type="checkbox" onchange="compraCambiarPrecios()"> Actualizar costo y precio de venta</label>
+ <div id="compraPreciosPanel" hidden style="margin-top:12px">
+ <label for="compraRecargo">Recargo sobre el costo (%)</label> <input id="compraRecargo" type="text" inputmode="decimal" placeholder="Ej.: 50" oninput="compraInvalidarVistaPrecios()" style="width:105px">
+ <button id="compraRevisarPrecios" class="vi-client-btn alt" type="button" onclick="compraPrevisualizarPrecios()">Revisar precios</button>
+ <p class="vi-muted">Si un producto figura varias veces, se usa el costo promedio ponderado de esta compra. Al anular la compra, los precios del catálogo se revisan por separado.</p>
+ <p id="compraPreciosEstado" role="status"></p><div id="compraPreciosVista" class="vi-client-table-wrap" style="max-height:260px;overflow:auto"></div>
+ </div></section>` : ''}${borrador?`<div id="compraAgregarContenedor" style="margin-top:18px"></div><p class="vi-muted" style="margin-top:12px">El stock aumenta únicamente cuando confirmás la compra.</p>`:''}<div class="vi-prov-footer"><button class="vi-client-btn alt" type="button" onclick="cerrarCompraModal()">Cerrar</button>${borrador?`<button class="vi-client-btn alt" type="button" onclick="compraMostrarAgregar()">+ Agregar producto</button><button class="vi-client-btn alt" type="button" onclick="viCompraImportOpen()">Importar desde Excel</button><button class="vi-client-btn ok" type="button" id="compraConfirmarPrincipal" onclick="confirmarCompraActual()" ${!compraLineas.length?'disabled':''}>Confirmar compra</button>`:''}${c.estado==='CONFIRMADA'?`<button class="vi-client-btn warn" type="button" onclick="compraAbrirAnulacion()">Anular compra</button>`:''}</div></div></div>`;
  if(borrador)compraActualizarCamposPago();
 }
 function compraNormalizarBusqueda(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();}
@@ -156,15 +163,97 @@ async function guardarCondicionCompra(){if(vicoraBloquearEdicion())return;
  }catch(e){compraAviso('No se pudo guardar el pago',String(e.message||e),'error');return false;}
  finally{if(btn?.isConnected)btn.disabled=false;}
 }
-async function confirmarCompraActual(){if(vicoraBloquearEdicion())return;const c=compraSeleccionada;if(!c||c.estado!=='BORRADOR'||!compraLineas.length)return;
+let compraVistaPrecios = null;
+
+function compraInvalidarVistaPrecios() {
+ compraVistaPrecios = null;
+ const vista = $('compraPreciosVista'), estado = $('compraPreciosEstado');
+ if (vista) vista.innerHTML = '';
+ if (estado) estado.textContent = 'Revisá los precios antes de confirmar la compra.';
+}
+
+function compraCambiarPrecios() {
+ compraInvalidarVistaPrecios();
+ const activo = $('compraActualizarPrecios')?.checked;
+ const panel = $('compraPreciosPanel'), input = $('compraRecargo');
+ if (!panel || !input) return;
+ panel.hidden = !activo;
+ if (activo && !input.value) {
+  try { input.value = localStorage.getItem('vicora.productos.recargoExcel.' + perfil.id_negocio) || ''; } catch (_) {}
+ }
+}
+
+async function compraPrevisualizarPrecios() {
+ const c = compraSeleccionada, biz = perfil?.id_negocio;
+ const estado = $('compraPreciosEstado'), vista = $('compraPreciosVista');
+ const input = $('compraRecargo'), boton = $('compraRevisarPrecios');
+ if (!c || !estado || !vista || !input || !boton || boton.disabled || vicoraBloquearEdicion()) return;
+ compraInvalidarVistaPrecios();
+ boton.disabled = true;
+ const original = input.value;
+ const vigente = () => estado.isConnected && perfil?.id_negocio === biz && compraSeleccionada === c
+  && $('compraActualizarPrecios')?.checked && input.value === original;
+ try {
+  const recargo = viRecargoImportado(original);
+  estado.textContent = 'Consultando costos y precios…';
+  await compraAcceso();
+  if (!vigente()) return;
+  const {data,error} = await db.rpc('vicora_previsualizar_precios_compra', {
+   p_id_negocio:biz,p_id_compra:c.id_compra,p_recargo:recargo,
+  });
+  if (!vigente()) return;
+  if (error) throw error;
+  if (!Array.isArray(data?.productos) || !data.productos.length) throw Error('No hay precios para revisar.');
+  compraVistaPrecios = {compra:c, negocio:biz, original, recargo, data};
+  estado.textContent = data.productos.length + ' productos revisados. Podés confirmar la compra.';
+  vista.innerHTML = '<table class="vi-client-table"><thead><tr><th>Producto</th><th>Costo anterior</th><th>Costo nuevo</th><th>Venta anterior</th><th>Venta nueva</th></tr></thead><tbody>' +
+   data.productos.slice(0,100).map(p=>'<tr><td>'+compraEsc(p.nombre)+'</td><td>'+compraMoney(p.costo_anterior)+'</td><td>'+compraMoney(p.costo_nuevo)+'</td><td>'+compraMoney(p.venta_anterior)+'</td><td>'+compraMoney(p.venta_nueva)+'</td></tr>').join('')+
+   '</tbody></table>'+(data.productos.length>100?'<p>Se muestran hasta 100 productos. Se revisó la compra completa.</p>':'');
+ } catch (error) {
+  if (vigente()) estado.textContent = 'No se pudo revisar: ' + (error.message || error);
+ } finally {
+  if (boton.isConnected) boton.disabled = false;
+ }
+}
+
+async function confirmarCompraActual(){
+ if(vicoraBloquearEdicion())return;
+ const c=compraSeleccionada, biz=perfil?.id_negocio, principal=$('compraConfirmarPrincipal');
+ if(!c||c.estado!=='BORRADOR'||!compraLineas.length||principal?.disabled)return;
+ const actualizar=Boolean($('compraActualizarPrecios')?.checked);
+ const vista=actualizar?compraVistaPrecios:null;
+ const vistaValida=()=>!actualizar || (vista && vista===compraVistaPrecios && vista.compra===c &&
+  vista.negocio===biz && vista.original===$('compraRecargo')?.value && $('compraActualizarPrecios')?.checked);
+ if(!vistaValida()){
+  compraAviso('Revisá los precios','Abrí la vista previa antes de confirmar la compra.','advertencia');
+  return;
+ }
  const condicion=$('compraCondicion')?.value||c.condicion_pago||'CUENTA_CORRIENTE';
  const importe=condicion==='PAGO_PARCIAL'?Number($('compraImporte')?.value):condicion==='CONTADO'?compraLineas.reduce((sum,l)=>sum+Math.round(Number(l.cantidad)*Number(l.precio_compra)*100)/100,0):0;
- if(!await confirmarVicora('Confirmar compra',`¿Confirmás la compra ${c.id_compra}? Se actualizará el stock y ${condicion==='CUENTA_CORRIENTE'?'quedará el saldo pendiente':`se registrará un pago de ${compraMoney(importe)}`}. Esta operación no se puede deshacer desde esta pantalla.`))return;
- if(!await guardarCondicionCompra())return;
- try{await compraAcceso();const {data,error}=await db.rpc('confirmar_compra',{p_id_negocio:perfil.id_negocio,p_id_compra:c.id_compra});if(error)throw error;
- if(data?.ok===false)throw new Error(data.mensaje||'No se pudo confirmar la compra.');
- compraAviso('Compra confirmada',`Stock actualizado. Pago inicial: ${compraMoney(data?.pago_inicial||0)}. Saldo pendiente: ${compraMoney(data?.saldo_pendiente||0)}.`,'exito');await recargarCompras();await abrirCompraDetalle(c.id_compra);
- }catch(e){compraAviso('No se pudo confirmar',String(e.message||e),'error');}
+ if(principal)principal.disabled=true;
+ try {
+  const pago=condicion==='CUENTA_CORRIENTE'?'quedará el saldo pendiente':`se registrará un pago de ${compraMoney(importe)}`;
+  const precios=actualizar?` Se actualizarán los costos y precios de ${vista.data.productos.length} productos.`:'';
+  if(!await confirmarVicora('Confirmar compra',`¿Confirmás la compra ${c.id_compra}? Se actualizará el stock y ${pago}.${precios}`))return;
+  if(compraSeleccionada!==c || perfil?.id_negocio!==biz || !vistaValida() ||
+    Boolean($('compraActualizarPrecios')?.checked)!==actualizar)throw Error('El detalle cambió. Revisá la compra nuevamente.');
+  if(!await guardarCondicionCompra())return;
+  await compraAcceso();
+  if(compraSeleccionada!==c || perfil?.id_negocio!==biz || !vistaValida() ||
+    Boolean($('compraActualizarPrecios')?.checked)!==actualizar)throw Error('El detalle cambió. Revisá la compra nuevamente.');
+  const params={p_id_negocio:biz,p_id_compra:c.id_compra};
+  const {data,error}=actualizar
+   ? await db.rpc('vicora_confirmar_compra_con_precios',{...params,p_recargo:vista.recargo,p_vista:vista.data})
+   : await db.rpc('confirmar_compra',params);
+  if(error)throw error;
+  if(data?.ok===false)throw Error(data.mensaje||'No se pudo confirmar la compra.');
+  const resultadoPrecios=actualizar?` Costos y precios actualizados: ${data.precios_actualizados}.`:'';
+  compraAviso('Compra confirmada',`Stock actualizado.${resultadoPrecios} Pago inicial: ${compraMoney(data?.pago_inicial||0)}. Saldo pendiente: ${compraMoney(data?.saldo_pendiente||0)}.`,'exito');
+  await recargarCompras();await abrirCompraDetalle(c.id_compra);
+ }catch(e){
+  compraInvalidarVistaPrecios();
+  compraAviso('No se pudo confirmar',String(e.message||e),'error');
+ }finally{if(principal?.isConnected)principal.disabled=false;}
 }
 document.addEventListener('click',e=>{const abrir=e.target.closest('[data-compra-id]');if(abrir){abrirCompraDetalle(abrir.dataset.compraId);return;}const borrar=e.target.closest('[data-compra-borrar]');if(borrar)quitarLineaCompra(Number(borrar.dataset.compraBorrar));});
 
