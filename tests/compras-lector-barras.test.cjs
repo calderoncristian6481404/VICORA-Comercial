@@ -62,5 +62,5 @@ test('La protección de suscripción y la confirmación de stock se conservan',(
  assert.match(source,/function compraMostrarAgregar\(\)\{if\(vicoraBloquearEdicion\(\)\)return/);
  assert.match(source,/async function agregarLineaCompra\(e\)\{e.preventDefault\(\);if\(vicoraBloquearEdicion\(\)\)return/);
  assert.match(source,/rpc\('confirmar_compra'/);
- assert.match(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),/compras\.js\?v=20261209-lector-barras-v1/);
+ assert.match(fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),/compras\.js\?v=20261221-recargo-compra-v1/);
 });
