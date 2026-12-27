@@ -2274,16 +2274,23 @@ function notificarVicora(titulo, mensaje='', tipo='info'){
 // La autorización y el bloqueo continúan controlados por Supabase.
 function vicoraAvisarVencimiento(lista){
  try{
-  const subs=(Array.isArray(lista)?lista:[]).filter(s=>
-   s.id_negocio===perfil?.id_negocio && s.id_sistema==='SIS-000001' &&
-   ['ACTIVA','PRUEBA'].includes(String(s.estado||'').toUpperCase()) &&
-   /^\d{4}-\d{2}-\d{2}/.test(String(s.proximo_vencimiento||'')));
-  if(!subs.length)return;
-  const venc=subs.map(s=>String(s.proximo_vencimiento).slice(0,10)).sort()[0];
-  const hoy=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const partes=new Intl.DateTimeFormat('en-US',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const fecha=Object.fromEntries(partes.map(p=>[p.type,p.value]));
+  const hoy=fecha.year+'-'+fecha.month+'-'+fecha.day;
   const utcDia=x=>Date.UTC(...x.split('-').map((n,i)=>i===1?Number(n)-1:Number(n)));
-  const dias=Math.round((utcDia(venc)-utcDia(hoy))/86400000);
-  if(!Number.isFinite(dias)||dias>7)return;
+  const recordatorios=(Array.isArray(lista)?lista:[]).flatMap(s=>{
+   if(s.id_negocio!==perfil?.id_negocio||s.id_sistema!=='SIS-000001')return [];
+   const estado=String(s.estado||'').trim().toUpperCase();
+   if(!['ACTIVA','PRUEBA'].includes(estado))return [];
+   const prueba=estado==='PRUEBA';
+   // La prueba gratuita usa su propia fecha de fin y avisa solo desde los 2 días restantes.
+   const venc=String((prueba?s.fecha_fin_prueba:s.proximo_vencimiento)||'').slice(0,10);
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(venc))return [];
+   const dias=Math.round((utcDia(venc)-utcDia(hoy))/86400000);
+   return Number.isFinite(dias)&&dias<=(prueba?2:7)?[{prueba,venc,dias}]:[];
+  }).sort((a,b)=>a.venc.localeCompare(b.venc));
+  if(!recordatorios.length)return;
+  const {prueba,venc,dias}=recordatorios[0];
   const clave='vicora_aviso_vencimiento_'+perfil.id_negocio+'_'+hoy+'_'+venc;
   if(sessionStorage.getItem(clave)==='1')return;
   const anterior=document.getElementById('vicoraAvisoSuscripcion');
@@ -2301,20 +2308,25 @@ function vicoraAvisarVencimiento(lista){
   icono.style.cssText='font-size:38px;margin-bottom:10px';
   const titulo=document.createElement('h2');
   titulo.id='vicoraAvisoTitulo';
-  titulo.textContent=dias<0?'Suscripción vencida':dias===0?'Tu suscripción vence hoy':'Tu suscripción vence pronto';
+  titulo.textContent=prueba
+    ?(dias<0?'Tu prueba gratuita finalizó':dias===0?'Hoy es el último día de tu prueba gratuita':'Tu prueba gratuita está por finalizar')
+    :(dias<0?'Suscripción vencida':dias===0?'Tu suscripción vence hoy':'Tu suscripción vence pronto');
   titulo.style.cssText='font-size:22px;margin:0 0 12px';
   const destacado=document.createElement('p');
-  destacado.textContent=dias>1?'Faltan '+dias+' días':dias===1?'Falta 1 día':dias===0?'Vence hoy':'Vencimiento registrado';
+  destacado.textContent=dias>1?'Faltan '+dias+' días':dias===1?'Falta 1 día':dias===0?(prueba?'Último día gratis':'Vence hoy'):(prueba?'Prueba finalizada':'Vencimiento registrado');
   destacado.style.cssText='font-size:25px;font-weight:800;color:'+(dias<=1?'#b45309':'#2563eb')+';margin:0 0 12px';
   const descripcion=document.createElement('p');
-  descripcion.textContent=dias<0?'Consultá con soporte para regularizar tu suscripción.':`La suscripción de VICORA Comercial vence el ${venc.slice(8,10)}/${venc.slice(5,7)}/${venc.slice(0,4)}. Comunicate con soporte para gestionar la renovación y evitar interrupciones.`;
+  const fechaVisible=venc.slice(8,10)+'/'+venc.slice(5,7)+'/'+venc.slice(0,4);
+  descripcion.textContent=prueba
+   ?(dias<0?'Gracias por probar VICORA Comercial. Si querés seguir operando, podés consultar nuestros planes.':`Tu prueba gratuita finaliza el ${fechaVisible}. Seguí explorando VICORA sin compromiso; si querés continuar después de la prueba, estamos para ayudarte.`)
+   :(dias<0?'Consultá con soporte para regularizar tu suscripción.':`La suscripción de VICORA Comercial vence el ${fechaVisible}. Comunicate con soporte para gestionar la renovación y evitar interrupciones.`);
   descripcion.style.cssText='font-size:14px;line-height:1.6;color:#475569;margin:0 0 20px';
   const acciones=document.createElement('div');
   acciones.style.cssText='display:flex;gap:10px;justify-content:center;flex-wrap:wrap';
   const consultar=document.createElement('a');
-  consultar.href='https://wa.me/5493544402025?text='+encodeURIComponent('Hola, quiero consultar por la renovación de VICORA Comercial de mi negocio.');
+  consultar.href='https://wa.me/5493544402025?text='+encodeURIComponent(prueba?'Hola, estoy probando VICORA Comercial y quiero consultar por los planes.':'Hola, quiero consultar por la renovación de VICORA Comercial de mi negocio.');
   consultar.target='_blank';consultar.rel='noopener noreferrer';
-  consultar.textContent='Consultar renovación';
+  consultar.textContent=prueba?'Consultar planes':'Consultar renovación';
   consultar.style.cssText='background:#2563eb;color:#fff;padding:12px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px';
   const cerrar=document.createElement('button');
   cerrar.type='button';cerrar.textContent='Entendido';
