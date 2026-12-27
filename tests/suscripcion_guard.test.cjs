@@ -99,3 +99,107 @@ test('lectura historica de suscripcion no depende del estado ACTIVA',()=>{
   assert.match(home,/Conservamos acceso al historial y a Mi suscripcion/);
   assert.equal(home.includes("if(!suscripciones.some(s=>['ACTIVA','PRUEBA'].includes(String(s.estado||'').toUpperCase())))"),false);
 });
+
+
+// Recordatorio informativo de inicio, independiente de la autorización de escrituras.
+const avisoInicio=home.indexOf('function vicoraAvisarVencimiento(lista)');
+const avisoFin=home.indexOf('// CLIENTES · Consultas',avisoInicio);
+assert(avisoInicio>=0&&avisoFin>avisoInicio,'Missing subscription reminder');
+const avisoFn=home.slice(avisoInicio,avisoFin);
+const avisoHoy='2026-12-26';
+function fechaAviso(dias){
+  const d=new Date(avisoHoy+'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate()+dias);
+  return d.toISOString().slice(0,10);
+}
+function subAviso(estado,dias,extra={}){
+  return {id_negocio:'NEG-SYNTHETIC',id_sistema:'SIS-000001',estado,
+    fecha_fin_prueba:estado==='PRUEBA'?fechaAviso(dias):null,
+    proximo_vencimiento:estado==='ACTIVA'?fechaAviso(dias):null,...extra};
+}
+function escenaAviso(){
+  const memoria=new Map();
+  let modal=null;
+  function elemento(tag){
+    return {tag,id:'',textContent:'',style:{},children:[],
+      setAttribute(){},append(...items){this.children.push(...items)},
+      focus(){},remove(){if(modal===this)modal=null}};
+  }
+  const document={
+    createElement:elemento,
+    getElementById(id){return modal?.id===id?modal:null},
+    body:{append(el){modal=el}}
+  };
+  class FechaFija extends Date{
+    constructor(...args){super(...(args.length?args:['2026-12-27T01:00:00Z']))}
+  }
+  const errores=[];
+  const ctx={perfil:{id_negocio:'NEG-SYNTHETIC'},document,Intl,Date:FechaFija,
+    sessionStorage:{getItem:k=>memoria.get(k),setItem:(k,v)=>memoria.set(k,v)},
+    console:{warn(...args){errores.push(args)}}};
+  const avisar=vm.runInNewContext(avisoFn+'; vicoraAvisarVencimiento',ctx);
+  return {avisar,modal:()=>modal,errores,
+    titulo:()=>modal?.children[0].children[1].textContent,
+    destacado:()=>modal?.children[0].children[2].textContent,
+    descripcion:()=>modal?.children[0].children[3].textContent,
+    cta:()=>modal?.children[0].children[4].children[0].textContent,
+    cerrar:()=>modal.children[0].children[4].children[1].onclick()};
+}
+test('Prueba gratuita recien registrada: nunca interrumpe con 7, 6, 5, 4 o 3 dias restantes',()=>{
+  for(let dias=7;dias>=3;dias--){
+    const s=escenaAviso();
+    s.avisar([subAviso('PRUEBA',dias,{proximo_vencimiento:fechaAviso(1)})]);
+    assert.equal(s.modal(),null,'Dias restantes: '+dias);
+    assert.deepEqual(s.errores,[]);
+  }
+});
+test('Prueba: aviso amable a 2, 1 y 0 dias, aun sin proximo_vencimiento',()=>{
+  for(const [dias,destacado] of [[2,'Faltan 2 días'],[1,'Falta 1 día'],[0,'Último día gratis']]){
+    const s=escenaAviso();
+    s.avisar([subAviso('PRUEBA',dias)]);
+    assert.ok(s.modal());
+    assert.match(s.titulo(),/prueba gratuita/i);
+    assert.equal(s.destacado(),destacado);
+    assert.match(s.descripcion(),/sin compromiso/);
+    assert.equal(s.cta(),'Consultar planes');
+    assert.deepEqual(s.errores,[]);
+  }
+});
+test('Prueba vencida: mensaje de fin de prueba, sin alterar reglas de consulta',()=>{
+  const s=escenaAviso();
+  s.avisar([subAviso('PRUEBA',-1)]);
+  assert.equal(s.titulo(),'Tu prueba gratuita finalizó');
+  assert.equal(s.cta(),'Consultar planes');
+  assert.deepEqual(s.errores,[]);
+});
+test('Suscripcion mensual: conserva aviso desde 7 dias hasta el vencimiento',()=>{
+  const lejos=escenaAviso();lejos.avisar([subAviso('ACTIVA',8)]);
+  assert.equal(lejos.modal(),null);
+  for(const dias of [7,3,1,0,-1]){
+    const s=escenaAviso();
+    s.avisar([subAviso('ACTIVA',dias)]);
+    assert.ok(s.modal());
+    assert.match(s.titulo(),/suscripción/i);
+    assert.equal(s.cta(),'Consultar renovación');
+    assert.deepEqual(s.errores,[]);
+  }
+});
+test('Avisos respetan negocio, sistema, estado y fechas propias de la prueba',()=>{
+  const s=escenaAviso();
+  s.avisar([
+    subAviso('PRUEBA',1,{id_negocio:'OTRO'}),
+    subAviso('ACTIVA',1,{id_sistema:'OTRO'}),
+    subAviso('SUSPENDIDA',1,{proximo_vencimiento:fechaAviso(1)}),
+    subAviso('PRUEBA',1,{fecha_fin_prueba:null,proximo_vencimiento:fechaAviso(1)}),
+    subAviso('PRUEBA',1,{fecha_fin_prueba:'sin fecha'})
+  ]);
+  assert.equal(s.modal(),null);
+  assert.deepEqual(s.errores,[]);
+});
+test('Cerrar el aviso evita repetirlo en la misma sesion y fecha argentina',()=>{
+  const s=escenaAviso(),sub=subAviso('PRUEBA',2);
+  s.avisar([sub]);assert.ok(s.modal());
+  s.cerrar();assert.equal(s.modal(),null);
+  s.avisar([sub]);assert.equal(s.modal(),null);
+  assert.deepEqual(s.errores,[]);
+});
