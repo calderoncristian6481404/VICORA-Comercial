@@ -101,8 +101,10 @@ function css(){
  .co-dialog label{display:grid;gap:6px;font-weight:600;font-size:14px}
  .co-dialog input,.co-dialog select{font:inherit;min-width:0;width:100%;box-sizing:border-box;padding:10px;border:1px solid #b6c5d6;border-radius:8px;color:#172b43;background:#fff}
  .co-dialog .co-row>*{flex:1;min-width:100px}
- .co-dialog .co-results{max-height:200px;overflow:auto;display:grid;gap:5px}
- .co-result{display:block;text-align:left;background:#f3f6fb;border:1px solid #d8e2ed;border-radius:8px;padding:10px;font:inherit;color:#172b43;cursor:pointer}
+ .co-dialog .co-results{max-height:200px;min-width:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;align-items:stretch;gap:6px;scroll-padding:4px}
+ .co-dialog .co-results .co-result{display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-start;gap:4px;box-sizing:border-box;width:100%;height:auto;min-height:44px;max-height:none;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:#f3f6fb;border:1px solid #d8e2ed;border-radius:8px;padding:10px;font:inherit;line-height:1.35;color:#172b43;cursor:pointer}
+ .co-dialog .co-result-main{display:block;max-width:100%;line-height:1.35}
+ .co-dialog .co-result-stock{display:block;max-width:100%;font-size:13px;line-height:1.35;color:#47617b;font-weight:600}
  .co-actions{margin-top:12px}.co-card button,.co-dialog button,#coModulo button,#coConfig button{min-height:42px}
  #coModulo button:disabled,#coConfig button:disabled,.co-dialog button:disabled{opacity:.5;cursor:not-allowed}
  @media(max-width:640px){
@@ -327,7 +329,7 @@ function editOrder(v,p){
   results.textContent='Buscando…';
   try{const {data,error}=await v.ctx.client.from('productos').select('id_producto,nombre,precio_venta,stock').eq('id_negocio',v.ctx.business).eq('estado','ACTIVO').ilike('nombre','%'+term+'%').order('nombre').limit(40);
    if(!live(v)||!d.open||seq!==searchCounter)return;if(error)throw error;matches=data||[];
-   results.innerHTML=matches.map((l,i)=>`<button type="button" class="co-result" data-match="${i}">${e(l.nombre)} · ${e(dinero(l.precio_venta))}<small style="display:block;margin-top:4px">Disponibles: ${e(qtyFmt(availability(l).available))}</small></button>`).join('')||'Sin coincidencias.';
+   results.innerHTML=matches.map((l,i)=>`<button type="button" class="co-result" data-match="${i}"><span class="co-result-main">${e(l.nombre)} · ${e(dinero(l.precio_venta))}</span><small class="co-result-stock">Disponibles: ${e(qtyFmt(availability(l).available))}</small></button>`).join('')||'Sin coincidencias.';
   }catch(err){if(d.open&&seq===searchCounter)results.textContent=err.message||'No se pudo buscar.';}
  }
  form.elements.buscar.oninput=()=>{searchCounter++;selected=null;matches=[];results.replaceChildren();form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';feedback(d,'');updateAvailability();clearTimeout(delay);delay=setTimeout(search,300);};

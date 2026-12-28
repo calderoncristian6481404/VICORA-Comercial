@@ -29,12 +29,14 @@ window.preAbrirVentaVinculada=async(id)=>{window.saleOpened=id;};
 const readyOrder={id_comanda:'ready',numero:8,tipo:'MESA',referencia:'8',estado:'LISTO',revision:1,total:1000,creado:'2026-12-28T12:00:00Z',lineas:[{id_linea:'old',id_producto:'p1',nombre:'Producto de prueba',cantidad:10,precio:100,estado:'LISTO',nota:'Sin cebolla'}]};
 const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_comanda:'mesa-'+i,numero:i+10,referencia:String(i+10),lineas:Array.from({length:5},(_,j)=>({...readyOrder.lineas[0],id_linea:'item-'+i+'-'+j,id_producto:'p-other'}))}))];
 window.mockStock=32;const product=()=>({id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100,stock:window.mockStock});
+window.manyProducts=false;
+const products=()=>[product(),...Array.from({length:7},(_,i)=>({id_producto:'p-list-'+i,nombre:i===2?'Producto de prueba con nombre muy largo que se tiene que acomodar en varias líneas sin pisar el stock disponible de este u otro producto':'Producto '+(i+2),precio_venta:3500+i*100,stock:i+19}))];
 let failedOnce=false;
 const fake={
  from(table){const q={};for(const key of ['select','eq','in','order','ilike','limit'])q[key]=()=>q;
  q.maybeSingle=async()=>({data:table==='productos'?product():{habilitado:true},error:null});
  q.range=async()=>({data:orders,error:null});
- q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?[product()]:[],error:null}).then(resolve,reject);
+ q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?(window.manyProducts?products():[product()]):[],error:null}).then(resolve,reject);
  return q;},
  channel(){const c={on(){return c;},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c;}};return c;},
  removeChannel:async()=>{},
@@ -81,6 +83,22 @@ async function selectProduct(){
  await until(()=>evalPage("!!document.querySelector('dialog[open] [data-match]')"),'product result');
  await evalPage("document.querySelector('dialog[open] [data-match]').click()");
 }
+async function assertManyResults(label){
+ await evalPage("window.manyProducts=true;(()=>{const f=document.querySelector('dialog[open] form');f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await until(()=>evalPage("document.querySelectorAll('dialog[open] [data-match]').length===8"),label+' many products');
+ const m=await evalPage(`(()=>{const list=document.querySelector('dialog[open] .co-results'),rs=[...list.querySelectorAll('[data-match]')],bounds=rs.map(button=>{const r=button.getBoundingClientRect(),main=button.querySelector('.co-result-main').getBoundingClientRect(),stock=button.querySelector('.co-result-stock').getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,mainTop:main.top,mainBottom:main.bottom,mainRight:main.right,stockTop:stock.top,stockBottom:stock.bottom,stockRight:stock.right};});return {bounds,clientHeight:list.clientHeight,scrollHeight:list.scrollHeight,clientWidth:list.clientWidth,scrollWidth:list.scrollWidth};})()`);
+ assert(m.scrollHeight>m.clientHeight,label+' result list must scroll');
+ assert(m.scrollWidth<=m.clientWidth+1,label+' horizontal overflow');
+ m.bounds.forEach((b,i)=>{
+  assert(b.mainTop>=b.top&&b.mainBottom<=b.stockTop+1&&b.stockBottom<=b.bottom-2,label+' text must stay inside product '+i);
+  assert(b.mainRight<=b.right+1&&b.stockRight<=b.right+1,label+' wrapped text must fit product '+i);
+  if(i)assert(b.top>=m.bounds[i-1].bottom+3,label+' products must not overlap');
+ });
+ await evalPage("(()=>{const list=document.querySelector('dialog[open] .co-results');list.scrollTop=list.scrollHeight;})()");
+ assert(await evalPage("(()=>{const list=document.querySelector('dialog[open] .co-results'),last=list.lastElementChild.getBoundingClientRect(),r=list.getBoundingClientRect();return list.scrollTop>0&&last.bottom<=r.bottom+1;})()"),label+' final product reachable');
+ await evalPage("document.querySelectorAll('dialog[open] [data-match]')[7].click();window.manyProducts=false;");
+ assert(await evalPage("document.querySelector('#coSeleccionado').textContent.includes('Producto 8')"),label+' last result selectable');
+}
 async function quantity(n){await evalPage("(()=>{const input=document.querySelector('dialog[open] [name=cantidad]');input.value="+n+";input.dispatchEvent(new Event('input',{bubbles:true}));})()");}
 (async()=>{
  await attach();await send('Page.enable');await size(360,620);
@@ -104,6 +122,7 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
  assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),true);
  await evalPage("document.querySelector('[data-co=crear]').click()");
+ await assertManyResults('360px mobile');
  await selectProduct();await quantity(80);
  assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Stock insuficiente')&&document.querySelector('#coStockDisponible').textContent.includes('Solicitado: 80')"));
  assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),0);
@@ -156,6 +175,7 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  assert.equal(await evalPage("window.calls[3].req.p_accion"),'CANCELAR');
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'cancel dialog closed');
  await size(1200,800,false);await sleep(120);await evalPage("document.querySelector('[data-co=crear]').click()");
+ await assertManyResults('1200px desktop');
  await addLines(5);m=await layout();assertVisible(m,'desktop');assert(Math.abs((m.vw-m.dialog.width)/2-m.dialog.left)<3,'desktop dialog not centered');
- console.log('Comandas UI OK: green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
+ console.log('Comandas UI OK: 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});
