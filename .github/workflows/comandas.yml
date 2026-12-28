@@ -1,0 +1,36 @@
+name: Comandas - isolated PostgreSQL
+on:
+  pull_request:
+    paths:
+      - 'comandas.js'
+      - 'index.html'
+      - 'MIGRACIONES_COMERCIALES/vicora_comandas_20261228.sql'
+      - 'tests/comandas/**'
+      - '.github/workflows/comandas.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated_test_only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check comandas.js
+      - name: Test SQL against isolated synthetic fixture
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < tests/comandas/fixture.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < MIGRACIONES_COMERCIALES/vicora_comandas_20261228.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < tests/comandas/test.sql
