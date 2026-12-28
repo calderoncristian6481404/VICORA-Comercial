@@ -35,9 +35,24 @@ function preCarritoPintar(){let el=pre$('preCarrito');if(!el)return;el.innerHTML
 function preCerrar(){if(pre$('preModal'))pre$('preModal').innerHTML='';}
 async function preGuardar(editarId=null){if(vicoraBloquearEdicion())return;if(preUI.ocupado)return;let cliente=pre$('preNombre').value.trim(),reg=pre$('preTipo').value==='registrado',id=reg?pre$('preCliente').value:null;if(!cliente||!preUI.carrito.length||(reg&&!id))return notificarVicora('Faltan datos','Completá cliente y productos','advertencia');let payload={id_negocio:perfil.id_negocio,id_cliente:id,cliente,telefono:pre$('preTelefono').value,email:pre$('preEmail').value,direccion:pre$('preDireccion').value,vence:pre$('preVence').value,descuento_general:Number(pre$('preDescuento').value||0),observaciones:pre$('preObs').value,productos:preUI.carrito.map(x=>({id_producto:x.id_producto,cantidad:x.cantidad,descuento:x.descuento}))};try{preUI.ocupado=true;pre$('preGuardar').disabled=true;await preAcceso();let {data,error}=await db.rpc(editarId?'vicora_editar_presupuesto':'vicora_crear_presupuesto',editarId?{p_id_presupuesto:editarId,p_payload:payload}:{p_payload:payload});if(error)throw error;preCerrar();notificarVicora(editarId?'Presupuesto actualizado':'Presupuesto guardado',editarId?'Se guardaron los cambios':'Se registró correctamente','exito');await preCargar();}catch(e){notificarVicora('No se pudo guardar',preErr(e),'error');}finally{preUI.ocupado=false;if(pre$('preGuardar'))pre$('preGuardar').disabled=false;}}
 async function preDetalle(id){await preAcceso();let [a,b]=await Promise.all([db.from('presupuestos').select('*').eq('id_negocio',perfil.id_negocio).eq('id_presupuesto',id).single(),db.from('presupuestos_detalle').select('*').eq('id_negocio',perfil.id_negocio).eq('id_presupuesto',id).order('numero_linea')]);if(a.error)throw a.error;if(b.error)throw b.error;return {...a.data,lineas:b.data||[]};}
-async function preVer(id){try{let d=await preDetalle(id);preUI.actual=d;pre$('preModal').innerHTML=`<div class="pre-modal"><div class="pre-dialog"><div class="pre-row" style="justify-content:space-between"><h2>PRE-${String(d.numero).padStart(6,'0')}</h2><button class="vi-client-btn pre-red" id="preCerrar">Cerrar</button></div><p>${preEsc(d.cliente)} · ${preEsc(d.estado)} · Válido hasta ${preEsc(d.vence)}</p><div class="pre-table"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Desc.</th><th>Total</th></tr></thead><tbody>${d.lineas.map(x=>`<tr><td>${preEsc(x.producto)}</td><td>${preEsc(x.cantidad)} ${preEsc(x.unidad)}</td><td>${preDin(x.precio_unitario)}</td><td>${preEsc(x.descuento_porcentaje)}%</td><td>${preDin(x.total)}</td></tr>`).join('')}</tbody></table></div><p class="pre-muted">Descuento general: ${preDin(d.descuento_general)}</p><p class="pre-total">${preDin(d.total)}</p><p>${preEsc(d.observaciones||'')}</p><div class="pre-actions"><button class="vi-client-btn pre-navy" id="preImprimir">Imprimir / PDF</button>${d.estado==='PENDIENTE'?'<button class="vi-client-btn pre-orange" id="preEditar">Editar</button><button class="vi-client-btn pre-green" data-pre-estado="APROBADO">Aprobar</button><button class="vi-client-btn pre-reject" data-pre-estado="RECHAZADO">Rechazar</button><button class="vi-client-btn pre-annul" data-pre-estado="ANULADO">Anular</button>':''}</div>${d.id_venta?`<p class="pre-muted" style="margin-top:14px">Convertido a venta: <b>${preEsc(d.id_venta)}</b></p>`:d.estado==='APROBADO'?'<div style="margin-top:14px"><button class="vi-client-btn pre-green" id="preConvertir">Convertir a venta</button></div>':'<p class="pre-muted" style="margin-top:14px">Aprobá el presupuesto para habilitar su conversión a venta.</p>'}</div></div>`;pre$('preCerrar').onclick=preCerrar;pre$('preImprimir').onclick=()=>preImprimir(d);if(pre$('preConvertir'))pre$('preConvertir').onclick=()=>preAbrirConversion(d);if(pre$('preEditar'))pre$('preEditar').onclick=()=>preNuevo({...d,lineas:d.lineas.map(x=>({id_producto:x.id_producto,nombre:x.producto,unidad:x.unidad,precio:Number(x.precio_unitario),cantidad:Number(x.cantidad),descuento:Number(x.descuento_porcentaje)}))},d.id_presupuesto);pre$('preModal').querySelectorAll('[data-pre-estado]').forEach(b=>b.onclick=()=>preEstado(d,b.dataset.preEstado));}catch(e){notificarVicora('No se pudo abrir',preErr(e),'error');}}
+async function preVer(id){try{let d=await preDetalle(id);preUI.actual=d;pre$('preModal').innerHTML=`<div class="pre-modal"><div class="pre-dialog"><div class="pre-row" style="justify-content:space-between"><h2>PRE-${String(d.numero).padStart(6,'0')}</h2><button class="vi-client-btn pre-red" id="preCerrar">Cerrar</button></div><p>${preEsc(d.cliente)} · ${preEsc(d.estado)} · Válido hasta ${preEsc(d.vence)}</p><div class="pre-table"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Desc.</th><th>Total</th></tr></thead><tbody>${d.lineas.map(x=>`<tr><td>${preEsc(x.producto)}</td><td>${preEsc(x.cantidad)} ${preEsc(x.unidad)}</td><td>${preDin(x.precio_unitario)}</td><td>${preEsc(x.descuento_porcentaje)}%</td><td>${preDin(x.total)}</td></tr>`).join('')}</tbody></table></div><p class="pre-muted">Descuento general: ${preDin(d.descuento_general)}</p><p class="pre-total">${preDin(d.total)}</p><p>${preEsc(d.observaciones||'')}</p><div class="pre-actions"><button class="vi-client-btn pre-navy" id="preImprimir">Imprimir / PDF</button>${d.estado==='PENDIENTE'?'<button class="vi-client-btn pre-orange" id="preEditar">Editar</button><button class="vi-client-btn pre-green" data-pre-estado="APROBADO">Aprobar</button><button class="vi-client-btn pre-reject" data-pre-estado="RECHAZADO">Rechazar</button><button class="vi-client-btn pre-annul" data-pre-estado="ANULADO">Anular</button>':''}</div>${d.id_venta?`<p class="pre-muted" style="margin-top:14px">Convertido a venta: <b>${preEsc(d.id_venta)}</b></p><div class="pre-actions"><button class="vi-client-btn pre-blue" id="preVerVenta">Ver venta y comprobantes</button></div>`:d.estado==='APROBADO'?'<div style="margin-top:14px"><button class="vi-client-btn pre-green" id="preConvertir">Convertir a venta</button></div>':'<p class="pre-muted" style="margin-top:14px">Aprobá el presupuesto para habilitar su conversión a venta.</p>'}</div></div>`;pre$('preCerrar').onclick=preCerrar;pre$('preImprimir').onclick=()=>preImprimir(d);if(pre$('preConvertir'))pre$('preConvertir').onclick=()=>preAbrirConversion(d);if(pre$('preVerVenta'))pre$('preVerVenta').onclick=()=>preAbrirVentaVinculada(d.id_venta,false).catch(e=>notificarVicora('Venta vinculada',preErr(e),'advertencia'));if(pre$('preEditar'))pre$('preEditar').onclick=()=>preNuevo({...d,lineas:d.lineas.map(x=>({id_producto:x.id_producto,nombre:x.producto,unidad:x.unidad,precio:Number(x.precio_unitario),cantidad:Number(x.cantidad),descuento:Number(x.descuento_porcentaje)}))},d.id_presupuesto);pre$('preModal').querySelectorAll('[data-pre-estado]').forEach(b=>b.onclick=()=>preEstado(d,b.dataset.preEstado));}catch(e){notificarVicora('No se pudo abrir',preErr(e),'error');}}
 async function preEstado(d,estado){if(vicoraBloquearEdicion())return;if(!await confirmarVicora('Cambiar estado',`¿Cambiar presupuesto a ${estado}?`))return;try{await preAcceso();let {data,error}=await db.from('presupuestos').update({estado}).eq('id_negocio',perfil.id_negocio).eq('id_presupuesto',d.id_presupuesto).eq('estado','PENDIENTE').select('id_presupuesto');if(error)throw error;if(!data?.length)throw Error('El presupuesto ya no está pendiente');await preCargar();await preVer(d.id_presupuesto);}catch(e){notificarVicora('No se pudo cambiar el estado',preErr(e),'error');}}
 function preImprimir(d){let w=window.open('','_blank');if(!w)return notificarVicora('Ventana bloqueada','Permití ventanas emergentes','advertencia');let html=`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Presupuesto</title><style>@page{size:A4;margin:16mm}body{font:13px Arial;color:#172554}header{display:flex;justify-content:space-between;border-bottom:3px solid #2563eb;padding-bottom:15px}h1{color:#1d4ed8}table{width:100%;border-collapse:collapse;margin-top:25px}th,td{border-bottom:1px solid #cbd5e1;padding:10px;text-align:left}th{background:#eff6ff}.total{text-align:right;font-size:24px;font-weight:800;margin-top:20px}footer{margin-top:40px;color:#64748b}</style></head><body><header><div><h1>VICORA</h1><b>${preEsc(negocio.nombre)}</b><p>Presupuesto comercial</p></div><div><b>PRE-${String(d.numero).padStart(6,'0')}</b><p>Emisión: ${preEsc(new Date(d.fecha).toLocaleDateString('es-AR'))}</p><p>Válido hasta: ${preEsc(d.vence)}</p></div></header><h3>Cliente: ${preEsc(d.cliente)}</h3><p>${preEsc(d.telefono||'')} · ${preEsc(d.email||'')} · ${preEsc(d.direccion||'')}</p><table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Desc.</th><th>Total</th></tr></thead><tbody>${d.lineas.map(x=>`<tr><td>${preEsc(x.producto)}</td><td>${preEsc(x.cantidad)} ${preEsc(x.unidad)}</td><td>${preDin(x.precio_unitario)}</td><td>${preEsc(x.descuento_porcentaje)}%</td><td>${preDin(x.total)}</td></tr>`).join('')}</tbody></table><p>Descuento general: ${preDin(d.descuento_general)}</p><div class="total">TOTAL ${preDin(d.total)}</div><p>${preEsc(d.observaciones||'')}</p><footer>Precios válidos hasta la fecha indicada. Sujeto a disponibilidad de productos.</footer><script>window.onload=()=>window.print();<\/script></body></html>`;w.document.write(html);w.document.close();}
+
+// Reutilizar el selector y el historial de Ventas, nunca emitir ni registrar otra venta aquí.
+async function preAbrirVentaVinculada(idVenta,recienConfirmada=false){
+ const id=String(idVenta||'').trim(),business=perfil?.id_negocio;
+ if(!id||!business)throw Error('Buscá la venta vinculada en el historial de Ventas.');
+ const boton=document.querySelector(`.sidebar .menu-item[onclick="mostrarModulo('ventas', this)"]`);
+ if(!boton)throw Error('Abrí el módulo Ventas para consultar el comprobante.');
+ const carga=mostrarVentas(boton);
+ const modal=pre$('venModal');
+ await carga;
+ if(!modal||pre$('venModal')!==modal||perfil?.id_negocio!==business)
+  throw Error('Buscá la venta '+id+' en Ventas. No vuelvas a registrar la operación.');
+ if(recienConfirmada)venElegirComprobante(id);
+ else await venDetalle(id); // El historial consulta primero el estado fiscal de la venta existente.
+}
 
 // Conversión segura: la operación de base de datos es una única transacción.
 function preAbrirConversion(d){if(vicoraBloquearEdicion())return;
@@ -64,18 +79,46 @@ async function preConfirmarConversion(d){if(vicoraBloquearEdicion())return;
  const anticipo=Number(pre$('preConvAnticipo')?.value||0),total=Number(d.total);
  if(modalidad!=='CONTADO'&&!d.id_cliente)return notificarVicora('Cliente requerido','Cuenta corriente y pago parcial requieren un cliente registrado.','advertencia');
  if(modalidad==='PARCIAL'&&!(anticipo>0&&anticipo<total))return notificarVicora('Importe inválido','El anticipo debe ser mayor que cero y menor al total.','advertencia');
- if(!await confirmarVicora('Confirmar conversión',`¿Convertir PRE-${String(d.numero).padStart(6,'0')} en una venta por ${preDin(total)}? Se actualizarán Stock y Caja según la modalidad elegida.`))return;
- preUI.ocupado=true;const b=pre$('preConvConfirmar');if(b){b.disabled=true;b.textContent='Confirmando...';}
+ const modal=pre$('preModal'),b=pre$('preConvConfirmar'),business=perfil?.id_negocio;
+ const salidas=[pre$('preConvCerrar'),pre$('preConvCancelar')].filter(Boolean);
+ preUI.ocupado=true;let confirmada=false;
+ if(b)b.disabled=true;
  try{
+  if(!await confirmarVicora('Confirmar conversión',`¿Convertir PRE-${String(d.numero).padStart(6,'0')} en una venta por ${preDin(total)}? Se actualizarán Stock y Caja según la modalidad elegida.`))return;
+  if(pre$('preModal')!==modal||perfil?.id_negocio!==business||!b?.isConnected)return;
+  if(b)b.textContent='Confirmando...';
+  salidas.forEach(x=>x.disabled=true);
   await preAcceso();
+  await vicoraExigirSuscripcionVigente();
+  if(perfil?.id_negocio!==business||pre$('preModal')!==modal||!b?.isConnected)return;
   const {data,error}=await db.rpc('vicora_convertir_presupuesto_venta',{
-   p_id_negocio:perfil.id_negocio,p_id_presupuesto:d.id_presupuesto,
+   p_id_negocio:business,p_id_presupuesto:d.id_presupuesto,
    p_modalidad_cobro:modalidad,p_medio_pago:modalidad==='CUENTA_CORRIENTE'?null:medio,
    p_cobrado_inicial:modalidad==='PARCIAL'?anticipo:0
   });
   if(error)throw error;if(!data?.ok)throw Error('No se pudo confirmar la venta.');
-  notificarVicora('Venta confirmada',`${data.id_venta} · ${preDin(data.total)}`,'exito');
-  await preCargar();await preVer(d.id_presupuesto);
- }catch(e){notificarVicora('No se pudo convertir',preErr(e),'error');if(b?.isConnected){b.disabled=false;b.textContent='Confirmar venta';}}
- finally{preUI.ocupado=false;}
+  // Desde este punto la venta está registrada: un fallo de interfaz no puede
+  // volver a ofrecer confirmación ni disparar una segunda conversión.
+  confirmada=true;
+  const idVenta=String(data.id_venta||'').trim();
+  notificarVicora('Venta confirmada',`${idVenta||'Consultá Ventas'} · ${preDin(data.total)}`,'exito');
+  try{
+   if(perfil?.id_negocio!==business||pre$('preModal')!==modal||!b?.isConnected)
+    throw Error('La pantalla cambió.');
+   preCerrar();
+   await preAbrirVentaVinculada(idVenta,true);
+  }catch(e){
+   notificarVicora('Venta registrada',`Consultá ${idVenta||'la venta vinculada'} en Ventas para obtener su comprobante. No vuelvas a convertir el presupuesto.`,'advertencia');
+   // Si no pudimos cambiar de pantalla, actualizar el presupuesto sin repetir la RPC.
+   if(perfil?.id_negocio===business&&pre$('preModal')===modal&&!modal?.innerHTML){
+    try{await preCargar();if(pre$('preModal')===modal&&perfil?.id_negocio===business)await preVer(d.id_presupuesto);}catch(_){}
+   }
+  }
+ }catch(e){
+  notificarVicora('No se pudo verificar la conversión',preErr(e)+' · Revisá el presupuesto y Ventas antes de reintentar.','error');
+ }finally{
+  preUI.ocupado=false;
+  if(!confirmada&&b?.isConnected){b.disabled=false;b.textContent='Confirmar venta';}
+  if(!confirmada)salidas.forEach(x=>{if(x.isConnected)x.disabled=false;});
+ }
 }
