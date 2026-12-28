@@ -193,6 +193,15 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'cancel dialog closed');
  await size(1200,800,false);await sleep(120);await evalPage("document.querySelector('[data-co=crear]').click()");
  await assertManyResults('1200px desktop');
+ await selectProduct();await quantity(1);
+ const unitSteps=await evalPage("(()=>{const n=document.querySelector('dialog[open] [name=cantidad]'),r=[];n.stepUp();r.push(n.value);n.stepUp();r.push(n.value);n.stepDown();r.push(n.value);n.stepDown();r.push(n.value);n.dispatchEvent(new Event('input',{bubbles:true}));return r;})()");
+ assert.deepEqual(unitSteps,['2','3','2','1'],'native quantity arrows must step by whole units');
+ await quantity(0);assert(await evalPage("document.querySelector('#coSumar').disabled"),'zero is never added');
+ await quantity(0.5);assert(await evalPage("!document.querySelector('#coSumar').disabled"),'manual fractional quantity preserved');
+ await evalPage("document.querySelector('#coSumar').click()");
+ await until(()=>evalPage("document.querySelector('.co-list li')?.textContent.includes('0.5 ×')"),'fractional quantity added');
+ await evalPage("document.querySelector('.co-list [data-remove]').click()");
+ await until(()=>evalPage("document.querySelectorAll('.co-list li').length===0"),'fractional line removed');
  await addLines(5);m=await layout();assertVisible(m,'desktop');assert(Math.abs((m.vw-m.dialog.width)/2-m.dialog.left)<3,'desktop dialog not centered');
  // Historial fecha de cierre: 47 del día, 5 del anterior; página de 20 con consulta acotada.
  await evalPage("document.querySelector('dialog[open] [data-close]').click()");
@@ -231,5 +240,5 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  assert(await evalPage("document.querySelector('dialog[open] h2').textContent.includes('Activar')"));
  m=await layout();await tap(m.button);
  await until(()=>evalPage("window.calls.length===6&&window.mockCfg&&!document.querySelector('dialog[open]')"),'enable config');
- console.log('Comandas UI OK: discounts in pesos and %, validation and fixed net total, dated 20-row history, branded enable/disable, 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
+ console.log('Comandas UI OK: native desktop unit arrows and manual decimals, discounts in pesos and %, validation and fixed net total, dated 20-row history, branded enable/disable, 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});

@@ -344,9 +344,12 @@ function editOrder(v,p){
  const form=d.querySelector('form');let items=[],matches=[],selected=null,searchCounter=0,delay,checking=false;
  form.innerHTML=`<div class="co-scroll">${p?`<p>${e(tipos[p.tipo])} · ${e(p.referencia)}</p>`:'<div class="co-row"><label>Tipo<select name="tipo"><option value="MESA">Mesa</option><option value="RETIRO">Retiro</option><option value="DELIVERY">Delivery</option></select></label><label>Referencia<input name="referencia" placeholder="Ej.: 3 o Juan" maxlength="100" required></label></div>'}
  <label>Buscar producto<input name="buscar" autocomplete="off" placeholder="Escribí el nombre"></label><div class="co-results" aria-live="polite"></div><p class="co-muted" id="coSeleccionado">Seleccioná un producto.</p>
- <div class="co-row"><label>Cantidad<input name="cantidad" type="number" min="0.001" max="99999" step="0.001" value="1"></label><label>Indicaciones para cocina<input name="nota" maxlength="300" placeholder="Ej.: Sin cebolla"></label></div>
+ <div class="co-row"><label>Cantidad<input name="cantidad" type="number" min="0" max="99999" step="1" value="1" inputmode="decimal"></label><label>Indicaciones para cocina<input name="nota" maxlength="300" placeholder="Ej.: Sin cebolla"></label></div>
  <div class="co-stock" id="coStockDisponible" role="status" aria-live="polite" hidden></div>
  <button type="button" class="vi-client-btn co-add-button" id="coSumar" disabled>Agregar a la comanda</button><ul class="co-list"></ul></div><div class="co-footer"><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Enviar a cocina</button></div>`;
+ // Las flechas avanzan de a una unidad. Las fracciones manuales se validan al agregar;
+ // el campo de cantidad no forma parte de la comanda hasta que se agrega el renglón.
+ form.noValidate=true;
  const results=form.querySelector('.co-results'),list=form.querySelector('.co-list'),add=form.querySelector('#coSumar'),stockLabel=form.querySelector('#coStockDisponible');
  const qtyFmt=n=>Number(n).toLocaleString('es-AR',{maximumFractionDigits:3});
  const units=n=>Math.round(Number(n||0)*1000);
@@ -407,7 +410,7 @@ function editOrder(v,p){
  };
  form.onsubmit=ev=>{ev.preventDefault();if(locked()||checking||!live(v))return;if(!items.length)return feedback(d,'Agregá productos.','Usá el botón Agregar a la comanda antes de enviarla.','warning');
   const datos={lineas:items.map(({id_producto,cantidad,nota})=>({id_producto,cantidad,nota}))};
-  if(!p){datos.tipo=form.elements.tipo.value;datos.referencia=form.elements.referencia.value.trim();if(!datos.referencia)return;}
+  if(!p){if(!form.elements.referencia.reportValidity())return;datos.tipo=form.elements.tipo.value;datos.referencia=form.elements.referencia.value.trim();if(!datos.referencia)return feedback(d,'Indicá la mesa o referencia.','','warning');}
   operate(p?'AGREGAR':'CREAR',p,datos,d);
  };
  draw();
