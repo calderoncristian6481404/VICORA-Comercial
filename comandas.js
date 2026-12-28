@@ -50,9 +50,20 @@ function css(){
  .co-kitchen .co-line strong{font-size:22px}.co-kitchen .co-card h3{font-size:24px}
  .co-status{padding:9px 0;font-size:14px}
  .co-warn{background:#fff2d6;color:#6b4500;border-radius:9px;padding:12px;margin:10px 0}
- .co-dialog{width:min(620px,calc(100vw - 24px));max-height:90vh;overflow:auto;border:1px solid #d5e0ed;border-radius:18px;padding:20px;color:#172b43;background:#fff}
+ /* Reset explícito: el CSS general de VICORA quita el margin:auto del diálogo nativo. */
+ .co-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(620px,calc(100% - 24px));max-width:none;max-height:calc(100vh - 24px);max-height:calc(var(--co-viewport-height,100dvh) - 24px);overflow:hidden;border:1px solid #d5e0ed;border-radius:18px;padding:16px;color:#172b43;background:#fff}
+ .co-dialog[open]{display:flex;flex-direction:column;min-height:0}
  .co-dialog::backdrop{background:#15253a99}
- .co-dialog form{display:grid;gap:12px}
+ .co-dialog .co-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+ .co-dialog .co-head h2{font-size:20px;min-width:0;overflow-wrap:anywhere}
+ .co-dialog .co-head button{flex:0 0 auto}
+ .co-dialog form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
+ .co-dialog .co-scroll{display:grid;grid-auto-rows:max-content;gap:12px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:2px 2px 10px;scroll-padding-block:12px}
+ .co-dialog .co-footer{flex:0 0 auto;display:grid;gap:8px;background:#fff;border-top:1px solid #e2e9f0;padding-top:10px;padding-bottom:env(safe-area-inset-bottom,0px)}
+ .co-dialog .co-footer p{font-weight:700;overflow-wrap:anywhere}
+ .co-dialog .co-footer button{width:100%;min-height:44px}
+ .co-dialog .co-list .co-line>span{flex:1 1 0;min-width:0}
+ .co-dialog .co-list .co-line>button{flex:0 0 auto;min-width:0}
  .co-dialog label{display:grid;gap:6px;font-weight:600;font-size:14px}
  .co-dialog input,.co-dialog select{font:inherit;min-width:0;width:100%;box-sizing:border-box;padding:10px;border:1px solid #b6c5d6;border-radius:8px;color:#172b43;background:#fff}
  .co-dialog .co-row>*{flex:1;min-width:100px}
@@ -60,7 +71,15 @@ function css(){
  .co-result{display:block;text-align:left;background:#f3f6fb;border:1px solid #d8e2ed;border-radius:8px;padding:10px;font:inherit;color:#172b43;cursor:pointer}
  .co-actions{margin-top:12px}.co-card button,.co-dialog button,#coModulo button,#coConfig button{min-height:42px}
  #coModulo button:disabled,#coConfig button:disabled,.co-dialog button:disabled{opacity:.5;cursor:not-allowed}
- @media(max-width:640px){.co-grid{grid-template-columns:1fr}.co-card{padding:13px}.co-row .vi-client-btn{flex:1}.co-dialog{padding:14px}}
+ @media(max-width:640px){
+  .co-grid{grid-template-columns:1fr}.co-card{padding:13px}.co-row .vi-client-btn{flex:1}
+  .co-dialog{inset:auto;top:calc(var(--co-viewport-top,0px) + 8px);left:50%;transform:translateX(-50%);margin:0;width:calc(100% - 16px);height:calc(100vh - 16px);height:calc(var(--co-viewport-height,100dvh) - 16px);max-height:calc(100vh - 16px);max-height:calc(var(--co-viewport-height,100dvh) - 16px);padding:12px}
+  .co-dialog .co-head h2{font-size:18px}
+  .co-dialog input,.co-dialog select{font-size:16px}
+  .co-dialog .co-list .co-line>button{flex:0 0 auto}
+  .co-dialog .co-scroll{touch-action:pan-y pinch-zoom}
+ }
+ @media(max-height:420px){.co-dialog{padding:8px}.co-dialog .co-head{margin-bottom:5px}.co-dialog .co-footer{padding-top:5px;gap:4px}}
  `;
  document.head.append(el);
 }
@@ -89,7 +108,7 @@ function renderConfig(){
 function stop(){
  const v=view;view=null;
  if(!v)return;
- clearInterval(v.timer);clearTimeout(v.debounce);v.observer?.disconnect();
+ clearInterval(v.timer);clearTimeout(v.debounce);v.observer?.disconnect();v.modalCleanup?.();
  document.removeEventListener('visibilitychange',v.visibility);
  if(audio&&audio.state==='running')audio.suspend().catch(()=>{});
  if(v.channel)Promise.resolve(v.ctx.client.removeChannel(v.channel)).catch(()=>{});
@@ -187,16 +206,22 @@ function click(v,ev){
 }
 function modal(v,title){
  const holder=$id('coDialogs');if(!live(v)||!holder)return null;
- holder.replaceChildren();const d=document.createElement('dialog');d.className='co-dialog';d.innerHTML=`<div class="co-row co-top"><h2>${e(title)}</h2><button type="button" class="vi-client-btn alt" data-close>Cerrar</button></div><form></form>`;
- holder.append(d);d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();return d;
+ v.modalCleanup?.();holder.replaceChildren();const d=document.createElement('dialog');d.className='co-dialog';d.setAttribute('aria-labelledby','coDialogTitle');d.innerHTML=`<div class="co-head"><h2 id="coDialogTitle">${e(title)}</h2><button type="button" class="vi-client-btn alt" data-close>Cerrar</button></div><form></form>`;
+ holder.append(d);
+ // Android reduce el viewport visual al abrir el teclado; no el viewport de layout.
+ const viewport=window.visualViewport;
+ const fit=()=>{d.style.setProperty('--co-viewport-height',Math.floor(viewport?.height||window.innerHeight)+'px');d.style.setProperty('--co-viewport-top',Math.floor(viewport?.offsetTop||0)+'px');};
+ const cleanup=()=>{viewport?.removeEventListener('resize',fit);viewport?.removeEventListener('scroll',fit);window.removeEventListener('resize',fit);if(v.modalCleanup===cleanup)v.modalCleanup=null;};
+ v.modalCleanup=cleanup;viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);window.addEventListener('resize',fit);
+ d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('close',()=>{cleanup();d.remove();},{once:true});fit();d.showModal();return d;
 }
 function editOrder(v,p){
  const d=modal(v,p?'Agregar productos':'Nuevo pedido');if(!d)return;
  const form=d.querySelector('form');let items=[],matches=[],selected=null,searchCounter=0,delay;
- form.innerHTML=`${p?`<p>${e(tipos[p.tipo])} · ${e(p.referencia)}</p>`:'<div class="co-row"><label>Tipo<select name="tipo"><option value="MESA">Mesa</option><option value="RETIRO">Retiro</option><option value="DELIVERY">Delivery</option></select></label><label>Referencia<input name="referencia" placeholder="Ej.: 3 o Juan" maxlength="100" required></label></div>'}
+ form.innerHTML=`<div class="co-scroll">${p?`<p>${e(tipos[p.tipo])} · ${e(p.referencia)}</p>`:'<div class="co-row"><label>Tipo<select name="tipo"><option value="MESA">Mesa</option><option value="RETIRO">Retiro</option><option value="DELIVERY">Delivery</option></select></label><label>Referencia<input name="referencia" placeholder="Ej.: 3 o Juan" maxlength="100" required></label></div>'}
  <label>Buscar producto<input name="buscar" autocomplete="off" placeholder="Escribí el nombre"></label><div class="co-results" aria-live="polite"></div><p class="co-muted" id="coSeleccionado">Seleccioná un producto.</p>
  <div class="co-row"><label>Cantidad<input name="cantidad" type="number" min="0.001" max="99999" step="0.001" value="1"></label><label>Indicaciones para cocina<input name="nota" maxlength="300" placeholder="Ej.: Sin cebolla"></label></div>
- <button type="button" class="vi-client-btn alt" id="coSumar">Agregar a la comanda</button><ul class="co-list"></ul><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Enviar a cocina</button>`;
+ <button type="button" class="vi-client-btn alt" id="coSumar">Agregar a la comanda</button><ul class="co-list"></ul></div><div class="co-footer"><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Enviar a cocina</button></div>`;
  const results=form.querySelector('.co-results'),list=form.querySelector('.co-list');
  function draw(){list.innerHTML=items.map((l,i)=>`<li class="co-line co-row" style="justify-content:space-between"><span>${e(l.cantidad)} × ${e(l.nombre)} ${e(l.nota)}</span><button type="button" class="vi-client-btn alt" data-remove="${i}">Quitar</button></li>`).join('');form.querySelector('#coEdTotal').textContent='Total estimado: '+dinero(items.reduce((s,l)=>s+Math.round(l.cantidad*l.precio*100)/100,0));}
  async function search(){
@@ -227,11 +252,11 @@ function editOrder(v,p){
 }
 function charge(v,p){
  const d=modal(v,'Cobrar comanda #'+p.numero);if(!d)return;const f=d.querySelector('form');let clients=[],seq=0,delay,selected=null;
- f.innerHTML=`<h3>Total: ${e(dinero(p.total))}</h3><label>Modalidad<select name="modalidad"><option value="CONTADO">Contado</option><option value="CUENTA_CORRIENTE">Cuenta corriente</option><option value="PARCIAL">Pago parcial</option></select></label>
+ f.innerHTML=`<div class="co-scroll"><h3>Total: ${e(dinero(p.total))}</h3><label>Modalidad<select name="modalidad"><option value="CONTADO">Contado</option><option value="CUENTA_CORRIENTE">Cuenta corriente</option><option value="PARCIAL">Pago parcial</option></select></label>
  <label>Buscar cliente (opcional al contado)<input name="buscar" placeholder="Nombre" autocomplete="off"></label><div class="co-results"></div><p id="coCliente">Consumidor final</p><button type="button" class="vi-client-btn alt" id="coSinCliente">Usar consumidor final</button>
  <label id="coMedio">Medio de pago<select name="medio"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia</option><option value="DEBITO">Débito</option><option value="CREDITO">Crédito</option><option value="OTRO">Otro</option></select></label>
  <label id="coAnticipo" style="display:none">Importe cobrado<input name="anticipo" type="number" min="0" step="0.01" value="0"></label>
- <p class="co-muted">Se verifica el stock, se confirma una única venta y se ofrecen los comprobantes disponibles.</p><button class="vi-client-btn" type="submit">Confirmar venta</button>`;
+ <p class="co-muted">Se verifica el stock, se confirma una única venta y se ofrecen los comprobantes disponibles.</p></div><div class="co-footer"><button class="vi-client-btn" type="submit">Confirmar venta</button></div>`;
  const res=f.querySelector('.co-results');
  f.elements.modalidad.onchange=()=>{f.querySelector('#coMedio').style.display=f.elements.modalidad.value==='CUENTA_CORRIENTE'?'none':'grid';f.querySelector('#coAnticipo').style.display=f.elements.modalidad.value==='PARCIAL'?'grid':'none';};
  f.elements.buscar.oninput=()=>{selected=null;f.querySelector('#coCliente').textContent='Consumidor final';const current=++seq,term=f.elements.buscar.value.trim().replace(/[%_\\]/g,'');clearTimeout(delay);res.replaceChildren();if(!term)return;delay=setTimeout(async()=>{
