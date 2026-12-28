@@ -88,7 +88,7 @@ BEGIN
       valor_descuento:=(p_datos->>'valor_descuento')::numeric;
       IF valor_descuento::text IN ('NaN','Infinity','-Infinity') OR valor_descuento<=0 OR valor_descuento<>round(valor_descuento,2) THEN RAISE EXCEPTION 'Descuento inválido'; END IF;
       IF tipo_descuento='PORCENTAJE' THEN
-       IF valor_descuento>=100 THEN RAISE EXCEPTION 'El descuento debe ser menor al 100%'; END IF;
+       IF valor_descuento>=100 THEN RAISE EXCEPTION 'El descuento debe ser menor al 100%%'; END IF;
        descuento_venta:=round(pedido.total*valor_descuento/100,2);
       ELSE descuento_venta:=valor_descuento;
       END IF;
