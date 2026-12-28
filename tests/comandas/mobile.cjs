@@ -31,16 +31,24 @@ const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_coma
 window.mockStock=32;const product=()=>({id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100,stock:window.mockStock});
 window.manyProducts=false;
 const products=()=>[product(),...Array.from({length:7},(_,i)=>({id_producto:'p-list-'+i,nombre:i===2?'Producto de prueba con nombre muy largo que se tiene que acomodar en varias líneas sin pisar el stock disponible de este u otro producto':'Producto '+(i+2),precio_venta:3500+i*100,stock:i+19}))];
+const localDate=day=>{const f=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}),p=Object.fromEntries(f.formatToParts(day).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
+window.todayFixture=localDate(new Date());
+window.yesterdayFixture=localDate(new Date(Date.now()-86400000));
+const todayStart=new Date(window.todayFixture+'T00:00:00-03:00').getTime(),prevStart=todayStart-86400000;
+const closed=(id,n,time)=>({...readyOrder,id_comanda:id,numero:n,referencia:String(n),estado:'COBRADA',actualizado:new Date(time).toISOString(),creado:new Date(prevStart-10000).toISOString(),id_venta:'VEN-'+n,venta:{subtotal:1000,descuento:100,total:900}});
+const history=[...Array.from({length:47},(_,i)=>closed('today-'+i,100+i,todayStart+i*60000)),...Array.from({length:5},(_,i)=>closed('yesterday-'+i,10+i,prevStart+i*60000)),closed('tomorrow',999,todayStart+86400000)];
+window.historyRequests=[];window.mockCfg=true;
 let failedOnce=false;
 const fake={
- from(table){const q={};for(const key of ['select','eq','in','order','ilike','limit'])q[key]=()=>q;
- q.maybeSingle=async()=>({data:table==='productos'?product():{habilitado:true},error:null});
- q.range=async()=>({data:orders,error:null});
+ from(table){const q={},filters={};for(const key of ['eq','order','ilike','limit'])q[key]=()=>q;
+ q.select=columns=>(filters.columns=columns,q);q.in=(field,value)=>(filters.states=value,q);q.gte=(field,value)=>(filters.from=value,q);q.lt=(field,value)=>(filters.to=value,q);
+ q.maybeSingle=async()=>({data:table==='productos'?product():{habilitado:window.mockCfg},error:null});
+ q.range=async(start,end)=>{if(filters.states?.includes('COBRADA')){window.historyRequests.push({...filters,start,end});return {data:history.filter(o=>o.actualizado>=filters.from&&o.actualizado<filters.to).sort((a,b)=>b.actualizado.localeCompare(a.actualizado)).slice(start,end+1),error:null};}return {data:orders,error:null};};
  q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?(window.manyProducts?products():[product()]):[],error:null}).then(resolve,reject);
  return q;},
  channel(){const c={on(){return c;},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c;}};return c;},
  removeChannel:async()=>{},
- rpc:async(name,req)=>{calls.push({name,req});if(req.p_accion==='COBRAR'&&!failedOnce){failedOnce=true;return {data:null,error:{code:'P0001',message:'Stock insuficiente para p1. Disponible: 3.000'}};}return {data:{ok:true,id_venta:req.p_accion==='COBRAR'?'VENTA-SIMULADA':null},error:null};}
+ rpc:async(name,req)=>{calls.push({name,req});if(req.p_accion==='COBRAR'&&!failedOnce){failedOnce=true;return {data:null,error:{code:'P0001',message:'Stock insuficiente para p1. Disponible: 3.000'}};}if(req.p_accion==='CONFIGURAR'){window.mockCfg=req.p_datos.habilitado;return {data:{ok:true,habilitado:window.mockCfg},error:null};}return {data:{ok:true,id_venta:['COBRAR','COBRAR_DESCUENTO'].includes(req.p_accion)?'VENTA-SIMULADA':null},error:null};}
 };
 </script><script>${app}</script>
 <script>window.ready=vicoraComandasInstalar({db:fake,role:'ADMINISTRADOR',business:'TEST',user:'test-user'}).then(()=>vicoraMostrarComandas(document.getElementById('vicoraComandasMenu')));</script></body></html>`;
@@ -151,16 +159,25 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),false);
  await evalPage("document.querySelector('[data-co=cobrar][data-id=ready]').click()");
  m=await layout();assertVisible(m,'charge mobile');
+ // El descuento en pesos, porcentaje y valores inválidos se calculan antes de cobrar.
+ const setDiscount=async(type,value)=>evalPage("(()=>{const d=document.querySelector('dialog[open] form');d.elements.tipo_descuento.value="+JSON.stringify(type)+";d.elements.tipo_descuento.dispatchEvent(new Event('change',{bubbles:true}));d.elements.valor_descuento.value="+JSON.stringify(String(value))+";d.elements.valor_descuento.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await setDiscount('PESOS',25);assert(await evalPage("document.querySelector('#coTotalCobro').textContent.includes('975')"));
+ await setDiscount('PORCENTAJE',12.5);assert(await evalPage("document.querySelector('#coTotalCobro').textContent.includes('875')"));
+ await setDiscount('PORCENTAJE',100);assert(await evalPage("document.querySelector('[type=submit]').disabled&&!document.querySelector('#coDescuentoError').hidden"));
+ assert.equal(await evalPage("window.calls.length"),1);
+ await setDiscount('PESOS',0);
  await size(360,390);await sleep(120);m=await layout();assertVisible(m,'charge small viewport');
+ assert(await evalPage("(()=>{const r=document.getElementById('coTotalCobro').getBoundingClientRect();return r.top>=0&&r.bottom<innerHeight;})()"),'net total pinned in mobile footer');
  await tap(m.button);
  await until(()=>evalPage("window.calls.length===2&&document.querySelector('dialog[open] .co-feedback:not([hidden])')?.textContent.includes('Stock insuficiente')&&!document.querySelector('dialog[open] [type=submit]').disabled"),'visible stock error');
  const error=await evalPage("document.querySelector('dialog[open] .co-feedback').textContent");
  assert(error.includes('Producto de prueba')&&error.includes('Solicitado: 10')&&error.includes('Disponible: 3')&&error.includes('No se registró la venta'));
  assert.equal(await evalPage("Boolean(window.saleOpened)"),false);
+ await setDiscount('PORCENTAJE',10);assert(await evalPage("document.querySelector('#coTotalCobro').textContent.includes('900')"));
  m=await layout();assertVisible(m,'stock error small viewport');
  await tap(m.button);
  await until(()=>evalPage("window.calls.length===3&&window.saleOpened==='VENTA-SIMULADA'"),'touch submits next mock payment');
- call=await evalPage("window.calls[2]");assert.equal(call.req.p_accion,'COBRAR');
+ call=await evalPage("window.calls[2]");assert.equal(call.req.p_accion,'COBRAR_DESCUENTO');assert.equal(call.req.p_datos.tipo_descuento,'PORCENTAJE');assert.equal(call.req.p_datos.valor_descuento,10);
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'payment dialog closed');
  await size(390,720);await sleep(120);
  await evalPage("document.querySelector('[data-co=cancelar][data-id=ready]').click()");
@@ -177,5 +194,42 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  await size(1200,800,false);await sleep(120);await evalPage("document.querySelector('[data-co=crear]').click()");
  await assertManyResults('1200px desktop');
  await addLines(5);m=await layout();assertVisible(m,'desktop');assert(Math.abs((m.vw-m.dialog.width)/2-m.dialog.left)<3,'desktop dialog not centered');
- console.log('Comandas UI OK: 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
+ // Historial fecha de cierre: 47 del día, 5 del anterior; página de 20 con consulta acotada.
+ await evalPage("document.querySelector('dialog[open] [data-close]').click()");
+ await until(()=>evalPage("!document.querySelector('dialog[open]')"),'desktop dialog closed');
+ await size(360,620);await sleep(120);
+ await evalPage("document.querySelector('[data-co=historial]').click()");
+ await until(()=>evalPage("document.querySelectorAll('.co-card').length===20&&document.querySelector('[data-co=siguiente]:not(:disabled)')"),'history page one');
+ assert(await evalPage("document.querySelector('#coHistoryDate').value===window.todayFixture"));
+ assert(await evalPage("window.historyRequests.at(-1).start===0&&window.historyRequests.at(-1).end===20&&window.historyRequests.at(-1).columns.includes('descuento,total')"),'history query twenty plus one');
+ assert(await evalPage("document.querySelector('.co-summary-meta').textContent.includes('900')"));
+ await evalPage("document.querySelector('.co-card-toggle').click()");
+ assert(await evalPage("document.querySelector('.co-card-detail:not([hidden])').textContent.includes('Descuento')"));
+ await evalPage("document.querySelector('[data-co=siguiente]').click()");
+ await until(()=>evalPage("document.querySelector('.co-history-pages span').textContent.includes('2')&&document.querySelectorAll('.co-card').length===20&&document.querySelector('[data-co=siguiente]:not(:disabled)')"),'history page two');
+ assert(await evalPage("window.historyRequests.at(-1).start===20"));
+ await evalPage("document.querySelector('[data-co=siguiente]').click()");
+ await until(()=>evalPage("document.querySelectorAll('.co-card').length===7&&document.querySelector('[data-co=siguiente]').disabled"),'history page three');
+ await evalPage("document.querySelector('[data-co=anterior]').click()");
+ await until(()=>evalPage("document.querySelectorAll('.co-card').length===20"),'history previous page');
+ await evalPage("(()=>{const i=document.querySelector('#coHistoryDate');i.value=window.yesterdayFixture;i.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await until(()=>evalPage("document.querySelectorAll('.co-card').length===5&&document.querySelector('[data-co=siguiente]').disabled"),'past day');
+ assert(await evalPage("document.querySelector('.co-history-pages span').textContent.includes('1')"));
+ await evalPage("document.querySelector('[data-co=hoy]').click()");
+ await until(()=>evalPage("document.querySelectorAll('.co-card').length===20"),'today restored');
+ // Not browser confirm(): own responsive dialog for settings, with cancel and both states.
+ await evalPage("window.confirm=()=>{throw Error('native confirm not allowed')};vicoraMostrarComandasConfig(document.getElementById('vicoraComandasConfig'));document.querySelector('[data-co=configurar]').click()");
+ await until(()=>evalPage("!!document.querySelector('#coConfig dialog[open].co-confirm')"),'disable branded dialog');
+ m=await layout();assertVisible(m,'config disable dialog');
+ assert(await evalPage("document.querySelector('dialog[open] h2').textContent.includes('Desactivar')"));
+ await evalPage("document.querySelector('dialog[open] [data-back]').click()");
+ await until(()=>evalPage("!document.querySelector('dialog[open]')"),'config canceled');assert.equal(await evalPage("window.calls.length"),4);
+ await evalPage("document.querySelector('[data-co=configurar]').click()");
+ m=await layout();await tap(m.button);
+ await until(()=>evalPage("window.calls.length===5&&!window.mockCfg&&!document.querySelector('dialog[open]')"),'disable config');
+ await evalPage("document.querySelector('[data-co=configurar]').click()");
+ assert(await evalPage("document.querySelector('dialog[open] h2').textContent.includes('Activar')"));
+ m=await layout();await tap(m.button);
+ await until(()=>evalPage("window.calls.length===6&&window.mockCfg&&!document.querySelector('dialog[open]')"),'enable config');
+ console.log('Comandas UI OK: discounts in pesos and %, validation and fixed net total, dated 20-row history, branded enable/disable, 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});

@@ -8,6 +8,11 @@ const estados = {PENDIENTE:'Pendiente',PREPARANDO:'Preparando',LISTO:'Listo',COB
 const tipos = {MESA:'Mesa',RETIRO:'Retiro',DELIVERY:'Delivery'};
 const e = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dinero = x => Number(x).toLocaleString('es-AR',{style:'currency',currency:'ARS'});
+const coTZ='America/Argentina/Buenos_Aires',historyPageSize=20;
+const dayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:coTZ,year:'numeric',month:'2-digit',day:'2-digit'});
+function localDay(date=new Date()){const p=Object.fromEntries(dayFormatter.formatToParts(date).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
+function dayRange(day){const start=new Date(day+'T00:00:00-03:00'),end=new Date(start.getTime()+86400000);return [start.toISOString(),end.toISOString()];}
+const isCharge=action=>action==='COBRAR'||action==='COBRAR_DESCUENTO';
 const btn = (label,action,id='',cl='') => `<button type="button" class="vi-client-btn ${cl}" data-co="${action}" data-id="${e(id)}">${e(label)}</button>`;
 let ctx=null, view=null, cfg=false, disponible=false, busy=false, pendiente=null, configRoot=null;
 let audio=null;
@@ -105,6 +110,17 @@ function css(){
  .co-dialog .co-results .co-result{display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-start;gap:4px;box-sizing:border-box;width:100%;height:auto;min-height:44px;max-height:none;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;background:#f3f6fb;border:1px solid #d8e2ed;border-radius:8px;padding:10px;font:inherit;line-height:1.35;color:#172b43;cursor:pointer}
  .co-dialog .co-result-main{display:block;max-width:100%;line-height:1.35}
  .co-dialog .co-result-stock{display:block;max-width:100%;font-size:13px;line-height:1.35;color:#47617b;font-weight:600}
+ .co-history-tools{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;width:100%}
+ .co-history-tools label{display:grid;gap:5px;color:#334155;font-size:14px;font-weight:600;flex:1;min-width:150px}
+ #coHistoryDate{font:inherit;box-sizing:border-box;min-width:0;width:100%;min-height:42px;border:1px solid #b6c5d6;border-radius:8px;padding:8px 10px;color:#172b43;background:#fff}
+ .co-history-pages{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+ .co-history-pages span{font-weight:600;font-size:14px;color:#53667e}
+ .co-discount-summary{display:grid;gap:5px;border:1px solid #d8e2ed;background:#f3f6fb;border-radius:10px;padding:10px;font-size:14px}
+ .co-discount-summary>div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ .co-discount-summary .co-final-price{font-size:17px;font-weight:800;color:#172b43}
+ .co-discount-error{color:#991b1b;font-weight:600;font-size:13px}
+ .co-discount-error[hidden]{display:none!important}
+ #coConfig .co-confirm button.co-danger{background:#b91c1c!important;color:#fff!important;border-color:#b91c1c!important}
  .co-actions{margin-top:12px}.co-card button,.co-dialog button,#coModulo button,#coConfig button{min-height:42px}
  #coModulo button:disabled,#coConfig button:disabled,.co-dialog button:disabled{opacity:.5;cursor:not-allowed}
  @media(max-width:640px){
@@ -134,16 +150,25 @@ function showConfig(button){
  if(!disponible||ctx?.role!=='ADMINISTRADOR')return;
  stop();css();seleccionar(button);
  const container=$id('contenidoPrincipal');
- container.innerHTML='<section id="coConfig"></section>';configRoot=$id('coConfig');renderConfig();
+ container.innerHTML='<section id="coConfig"><div id="coConfigBody"></div><div id="coConfigDialogs"></div></section>';configRoot=$id('coConfig');renderConfig();
 }
 function renderConfig(){
  if(!configRoot?.isConnected)return;
- configRoot.innerHTML=`<h1 class="page-title">Módulos del comercio</h1><p class="page-subtitle">Activá solo las funciones que necesitás.</p>
+ $id('coConfigBody').innerHTML=`<h1 class="page-title">Módulos del comercio</h1><p class="page-subtitle">Activá solo las funciones que necesitás.</p>
  ${pendingBox()}<div class="co-panel"><div class="co-row co-top"><div><h2>Comandas y cocina</h2><p class="co-muted">Pedidos de mesas, retiro y delivery. Pantalla para cocina con los mismos usuarios.</p></div><span class="co-label">${cfg?'Activado':'Desactivado'}</span></div>${btn(cfg?'Desactivar módulo':'Activar módulo','configurar')}</div>`;
  configRoot.onclick=ev=>{const b=ev.target.closest('[data-co]');if(!b)return;
   if(b.dataset.co==='reintentar')return retry();
-  if(b.dataset.co==='configurar'&&!locked()&&confirm(cfg?'¿Desactivar Comandas para este comercio?':'¿Activar Comandas para este comercio?'))operate('CONFIGURAR',null,{habilitado:!cfg});};
+  if(b.dataset.co==='configurar'&&!locked())confirmConfig();};
+
  refreshLocks();
+}
+function confirmConfig(){
+ if(!configRoot?.isConnected||!same(ctx)||ctx.role!=='ADMINISTRADOR'||locked())return;
+ const next=!cfg,c=ctx,d=modal(null,next?'Activar Comandas':'Desactivar Comandas');if(!d)return;
+ d.classList.add('co-confirm');const f=d.querySelector('form');
+ f.innerHTML=`<div class="co-scroll"><p>${next?'Se habilitarán los pedidos y la pantalla de cocina para este comercio.':'El módulo se ocultará del menú. Cerrá o cancelá las comandas abiertas antes de desactivarlo.'}</p><p class="co-confirm-detail">No se borrarán pedidos, ventas ni el historial.</p></div><div class="co-footer"><button type="button" class="vi-client-btn alt" data-back>Volver</button><button type="submit" class="vi-client-btn ${next?'':'co-danger'}">${next?'Sí, activar':'Sí, desactivar'}</button></div>`;
+ f.querySelector('[data-back]').onclick=()=>d.close();
+ f.onsubmit=ev=>{ev.preventDefault();if(same(c)&&configRoot?.isConnected&&!locked()&&cfg!==next)operate('CONFIGURAR',null,{habilitado:next},d);};
 }
 function stop(){
  const v=view;view=null;
@@ -159,9 +184,9 @@ function show(button){
  const container=$id('contenidoPrincipal');
  container.innerHTML=`<section id="${rootId}"><div class="module-header"><div><h1 class="page-title">Comandas</h1><p class="page-subtitle">Pedidos y cocina · ${e(negocio.nombre)}</p></div></div>
  <div class="co-row co-top" id="coTabs">${btn('Pedidos','pedidos')}${btn('Cocina','cocina','','alt')}${btn('Historial','historial','','alt')}${btn('Actualizar','actualizar','','alt')}</div>
- <div id="coPending"></div><div id="coTools" class="co-row co-top"></div><div id="coStatus" class="co-status" role="status" aria-live="polite">Cargando comandas…</div><div id="coCards"></div><div id="coDialogs"></div></section>`;
- const v={ctx,root:$id(rootId),tab:'pedidos',rows:[],expanded:new Set(),known:null,healthy:false,loading:false,queued:false,sound:false,lastSuccess:0,error:'',historyLimit:50};
- view=v;v.root.onclick=ev=>click(v,ev);
+ <div id="coPending"></div><div id="coTools" class="co-row co-top"></div><div id="coStatus" class="co-status" role="status" aria-live="polite">Cargando comandas…</div><div id="coCards"></div><div id="coHistoryPages"></div><div id="coDialogs"></div></section>`;
+ const v={ctx,root:$id(rootId),tab:'pedidos',rows:[],expanded:new Set(),known:null,healthy:false,loading:false,queued:false,sound:false,lastSuccess:0,error:'',historyDate:localDay(),historyPage:0,historyHasNext:false};
+ view=v;v.root.onclick=ev=>click(v,ev);v.root.onchange=ev=>{if(ev.target.id==='coHistoryDate'&&v.tab==='historial'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)&&ev.target.value<=localDay())changeHistory(v,ev.target.value,0);};
  v.observer=new MutationObserver(()=>{if(!v.root.isConnected)stop();});
  v.observer.observe(container,{childList:true});
  v.visibility=()=>{if(live(v)&&!document.hidden)refresh(v);};document.addEventListener('visibilitychange',v.visibility);
@@ -190,28 +215,42 @@ async function enableSound(v){
 async function refresh(v){
  if(!live(v)||document.hidden)return;
  if(v.loading){v.queued=true;return;}
- v.loading=true;const tab=v.tab;setStatus(v);
+ v.loading=true;const tab=v.tab,day=v.historyDate,page=v.historyPage;
+ const current=()=>live(v)&&v.tab===tab&&(tab!=='historial'||(v.historyDate===day&&v.historyPage===page));setStatus(v);
  try{
-  let query=v.ctx.client.from('vicora_comandas').select('id_comanda,numero,tipo,referencia,estado,revision,lineas,total,creado,actualizado,id_venta').eq('id_negocio',v.ctx.business);
-  query=tab==='historial'?query.in('estado',['COBRADA','CANCELADA']).order('actualizado',{ascending:false}).order('id_comanda'):query.in('estado',activos).order('creado',{ascending:true}).order('id_comanda');
-  // Paginación completa de activas, sin el límite silencioso de PostgREST.
-  let rows=[],offset=0;
-  while(true){const {data,error}=await query.range(offset,tab==='historial'?v.historyLimit-1:offset+199);if(error)throw error;if(!live(v)||v.tab!==tab)return;rows.push(...(data||[]));if(tab==='historial'||!data||data.length<200)break;offset+=200;}
-  if(!live(v)||v.tab!==tab)return;
+  const fields='id_comanda,numero,tipo,referencia,estado,revision,lineas,total,creado,actualizado,id_venta';
+  let query=v.ctx.client.from('vicora_comandas').select(fields+(tab==='historial'?',venta:ventas!vicora_comandas_id_negocio_id_venta_fkey(subtotal,descuento,total)':'')).eq('id_negocio',v.ctx.business);
+  let rows=[];
+  if(tab==='historial'){
+   const [from,to]=dayRange(day),offset=page*historyPageSize;
+   query=query.in('estado',['COBRADA','CANCELADA']).gte('actualizado',from).lt('actualizado',to).order('actualizado',{ascending:false}).order('id_comanda');
+   const {data,error}=await query.range(offset,offset+historyPageSize);if(error)throw error;if(!current())return;
+   rows=(data||[]).slice(0,historyPageSize);v.historyHasNext=(data||[]).length>historyPageSize;
+  }else{
+   query=query.in('estado',activos).order('creado',{ascending:true}).order('id_comanda');
+   // Paginación completa de activas, sin el límite silencioso de PostgREST.
+   let offset=0;
+   while(true){const {data,error}=await query.range(offset,offset+199);if(error)throw error;if(!current())return;rows.push(...(data||[]));if(!data||data.length<200)break;offset+=200;}
+  }
+  if(!current())return;
   if(tab==='cocina'){
    const known=new Set(rows.flatMap(p=>p.lineas.filter(l=>l.estado==='PENDIENTE').map(l=>l.id_linea)));
    if(v.known&&v.sound&&[...known].some(id=>!v.known.has(id)))beep();
    v.known=known;
   }
   v.rows=rows;v.lastSuccess=Date.now();v.error='';render(v);
- }catch(err){if(live(v)&&v.tab===tab){v.error=err.message||'Revisá Internet';render(v);}}
+ }catch(err){if(current()){v.error=err.message||'Revisá Internet';render(v);}}
  finally{v.loading=false;if(live(v)){setStatus(v);if(v.queued){v.queued=false;schedule(v);}}}
 }
 function render(v){
  if(!live(v))return;
  for(const b of $id('coTabs').querySelectorAll('button')){b.setAttribute('aria-pressed',String(b.dataset.co===v.tab));b.classList.toggle('alt',b.dataset.co!==v.tab);}
  $id('coPending').innerHTML=pendingBox();
- $id('coTools').innerHTML=v.tab==='pedidos'?btn('+ Nuevo pedido','crear'):v.tab==='cocina'?btn(v.sound?'Silenciar aviso':'Activar aviso sonoro','sonido','','alt'):'';
+ const tools=$id('coTools');
+ if(v.tab==='historial'){
+  if(!$id('coHistoryDate'))tools.innerHTML=`<div class="co-history-tools"><label>Fecha de cierre<input type="date" id="coHistoryDate" max="${e(localDay())}" value="${e(v.historyDate)}"></label>${btn('Hoy','hoy','','alt')}</div>`;
+  const input=$id('coHistoryDate');if(input.value!==v.historyDate)input.value=v.historyDate;input.max=localDay();
+ }else tools.innerHTML=v.tab==='pedidos'?btn('+ Nuevo pedido','crear'):btn(v.sound?'Silenciar aviso':'Activar aviso sonoro','sonido','','alt');
  const box=$id('coCards');box.className='co-grid'+(v.tab==='cocina'?' co-kitchen':'');
  box.innerHTML=v.rows.map(p=>{
   const kitchen=v.tab==='cocina',open=activos.includes(p.estado),lines=Array.isArray(p.lineas)?p.lineas:[];
@@ -221,18 +260,26 @@ function render(v){
    (p.id_venta?btn('Ver venta / comprobante','venta',p.id_comanda,'alt'):'');
   const expanded=v.expanded.has(v.tab+':'+p.id_comanda),detailId='coDetalle-'+p.id_comanda;
   const title=(tipos[p.tipo]||p.tipo)+' '+p.referencia;
-  const hora=new Date(p.creado).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false});
+  const historic=v.tab==='historial',hora=new Date(historic?p.actualizado:p.creado).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:coTZ});
+  const venta=p.estado==='COBRADA'&&p.venta?(Array.isArray(p.venta)?p.venta[0]:p.venta):null;
+  const amount=venta&&venta.total!=null?venta.total:p.total,discount=Number(venta?.descuento||0);
+  const amountCaption=historic&&p.estado==='COBRADA'&&!venta?' · Subtotal ':' · ';
   return `<article class="co-card co-compact"><button type="button" class="co-card-toggle" data-co="detalle" data-id="${e(p.id_comanda)}" aria-expanded="${expanded}" aria-controls="${e(detailId)}">
-   <span class="co-summary-main"><span class="co-summary-title">${e(title)}</span><span class="co-summary-meta">#${e(p.numero)} · ${e(hora)} · ${lines.length} ${lines.length===1?'ítem':'ítems'}${kitchen?'':' · '+e(dinero(p.total))}</span></span>
+   <span class="co-summary-main"><span class="co-summary-title">${e(title)}</span><span class="co-summary-meta">#${e(p.numero)} · ${e(hora)} · ${lines.length} ${lines.length===1?'ítem':'ítems'}${kitchen?'':amountCaption+e(dinero(amount))}</span></span>
    <span class="co-summary-side"><span class="co-label co-${e(p.estado)}">${e(estados[p.estado]||p.estado)}</span><span class="co-expand-action"><span data-co-expand-text>${expanded?'Ocultar':'Ver pedido'}</span><span class="co-chevron" aria-hidden="true">⌄</span></span></span>
   </button><div class="co-card-detail" id="${e(detailId)}"${expanded?'':' hidden'}>
   <ul>${lines.map(l=>`<li class="co-line"><div class="co-row" style="justify-content:space-between"><strong>${e(l.cantidad)} × ${e(l.nombre)}</strong><span class="co-label co-${e(l.estado)}">${e(estados[l.estado]||l.estado)}</span></div>${l.nota?`<span class="co-note">${e(l.nota)}</span>`:''}${kitchen?'':`<small>${e(dinero(l.cantidad*l.precio))}</small>`}</li>`).join('')}</ul>
-  ${kitchen?'':`<p class="co-total">Total ${e(dinero(p.total))}</p>`}<div class="co-actions">${buttons}</div></div></article>`;
- }).join('')||'<div class="co-panel">No hay comandas para mostrar.</div>';
- if(v.tab==='historial'&&v.rows.length>=v.historyLimit&&v.historyLimit<200)box.insertAdjacentHTML('beforeend',btn('Ver más','mas','','alt'));
+  ${kitchen?'':`${discount>0?`<p class="co-muted">Subtotal ${e(dinero(venta.subtotal))} · Descuento −${e(dinero(discount))}</p>`:''}<p class="co-total">${historic&&p.estado==='COBRADA'&&!venta?'Subtotal del pedido':'Total'} ${e(dinero(amount))}</p>`}<div class="co-actions">${buttons}</div></div></article>`;
+ }).join('')||'<div class="co-panel">'+(v.tab==='historial'?'No hay comandas cerradas para esta fecha.':'No hay comandas para mostrar.')+'</div>';
+ const pages=$id('coHistoryPages');pages.innerHTML=v.tab==='historial'?`<div class="co-history-pages"><button class="vi-client-btn alt" type="button" data-co="anterior" ${v.historyPage===0?'disabled':''}>Anterior</button><span>Página ${v.historyPage+1}</span><button class="vi-client-btn alt" type="button" data-co="siguiente" ${v.historyHasNext?'':'disabled'}>Siguiente</button></div>`:'';
+
  refreshLocks();
  if(v.error||!v.lastSuccess)v.root.querySelectorAll('[data-co="crear"],[data-co="agregar"],[data-co="preparar"],[data-co="listo"],[data-co="cancelar"],[data-co="cobrar"]').forEach(b=>b.disabled=true);
  setStatus(v);v.updateOrderAvailability?.();
+}
+function changeHistory(v,day,page){
+ if(!live(v)||v.tab!=='historial'||page<0)return;
+ v.historyDate=day;v.historyPage=page;v.historyHasNext=false;v.rows=[];v.lastSuccess=0;v.error='';v.expanded.clear();render(v);refresh(v);
 }
 function click(v,ev){
  const b=ev.target.closest('[data-co]');if(!b||b.disabled||!live(v))return;
@@ -242,9 +289,11 @@ function click(v,ev){
   if(expanded)v.expanded.add(key);else v.expanded.delete(key);
   b.setAttribute('aria-expanded',String(expanded));b.querySelector('[data-co-expand-text]').textContent=expanded?'Ocultar':'Ver pedido';if(detail)detail.hidden=!expanded;return;
  }
- if(['pedidos','cocina','historial'].includes(action)){if(v.tab!==action){v.tab=action;v.rows=[];v.known=null;v.lastSuccess=0;v.error='';render(v);refresh(v);}return;}
+ if(['pedidos','cocina','historial'].includes(action)){if(v.tab!==action){v.tab=action;if(action==='historial'){v.historyDate=localDay();v.historyPage=0;v.historyHasNext=false;}v.rows=[];v.known=null;v.lastSuccess=0;v.error='';render(v);refresh(v);}return;}
  if(action==='actualizar')return refresh(v);
- if(action==='mas'){v.historyLimit+=50;return refresh(v);}
+ if(action==='hoy')return changeHistory(v,localDay(),0);
+ if(action==='anterior')return changeHistory(v,v.historyDate,v.historyPage-1);
+ if(action==='siguiente'&&v.historyHasNext)return changeHistory(v,v.historyDate,v.historyPage+1);
  if(action==='sonido'){if(v.sound){v.sound=false;render(v);}else enableSound(v);return;}
  if(action==='reintentar')return retry();
  if(action==='venta'&&p?.id_venta)return openSale(p.id_venta,false);
@@ -256,14 +305,14 @@ function click(v,ev){
  if(action==='listo'&&p)return operate('LISTO',p,{});
 }
 function modal(v,title){
- const holder=$id('coDialogs');if(!live(v)||!holder)return null;
- v.modalCleanup?.();holder.replaceChildren();const d=document.createElement('dialog');d.className='co-dialog';d.setAttribute('aria-labelledby','coDialogTitle');d.innerHTML=`<div class="co-head"><h2 id="coDialogTitle">${e(title)}</h2><button type="button" class="vi-client-btn alt" data-close>Cerrar</button></div><div class="co-feedback" role="status" aria-live="polite" hidden></div><form></form>`;
+ const holder=$id(v?'coDialogs':'coConfigDialogs');if(!holder||(v?!live(v):!configRoot?.isConnected||!same(ctx)))return null;
+ v?.modalCleanup?.();holder.replaceChildren();const d=document.createElement('dialog');d.className='co-dialog';d.setAttribute('aria-labelledby','coDialogTitle');d.innerHTML=`<div class="co-head"><h2 id="coDialogTitle">${e(title)}</h2><button type="button" class="vi-client-btn alt" data-close>Cerrar</button></div><div class="co-feedback" role="status" aria-live="polite" hidden></div><form></form>`;
  holder.append(d);
  // Android reduce el viewport visual al abrir el teclado; no el viewport de layout.
  const viewport=window.visualViewport;
  const fit=()=>{d.style.setProperty('--co-viewport-height',Math.floor(viewport?.height||window.innerHeight)+'px');d.style.setProperty('--co-viewport-top',Math.floor(viewport?.offsetTop||0)+'px');};
- const cleanup=()=>{viewport?.removeEventListener('resize',fit);viewport?.removeEventListener('scroll',fit);window.removeEventListener('resize',fit);if(v.modalCleanup===cleanup)v.modalCleanup=null;};
- v.modalCleanup=cleanup;viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);window.addEventListener('resize',fit);
+ const cleanup=()=>{viewport?.removeEventListener('resize',fit);viewport?.removeEventListener('scroll',fit);window.removeEventListener('resize',fit);if(v?.modalCleanup===cleanup)v.modalCleanup=null;};
+ if(v)v.modalCleanup=cleanup;viewport?.addEventListener('resize',fit);viewport?.addEventListener('scroll',fit);window.addEventListener('resize',fit);
  d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('close',()=>{cleanup();d.remove();},{once:true});fit();d.showModal();return d;
 }
 function feedback(d,title,msg='',kind='error'){
@@ -283,7 +332,7 @@ function orderError(req,err){
  const msg=String(err?.message||'No se pudo registrar el cambio.');
  if(err?.code==='23505')return 'Ya existe una comanda abierta para esa mesa.';
  const match=msg.match(/Stock insuficiente para (.+?)\. Disponible:\s*([-\d.]+)/i);
- if(match&&req.p_accion==='COBRAR'){
+ if(match&&isCharge(req.p_accion)){
   const order=view?.rows.find(p=>p.id_comanda===req.p_id),lines=(order?.lineas||[]).filter(l=>String(l.id_producto)===match[1]);
   const requested=lines.reduce((sum,l)=>sum+Number(l.cantidad||0),0),available=Number(match[2]),nf=new Intl.NumberFormat('es-AR',{maximumFractionDigits:3});
   return 'Stock insuficiente: '+(lines[0]?.nombre||match[1])+'. '+(lines.length?'Solicitado: '+nf.format(requested)+'. ':'')+'Disponible: '+(Number.isFinite(available)?nf.format(available):match[2])+'. No se registró la venta.';
@@ -365,13 +414,31 @@ function editOrder(v,p){
 }
 function charge(v,p){
  const d=modal(v,'Cobrar comanda #'+p.numero);if(!d)return;const f=d.querySelector('form');let clients=[],seq=0,delay,selected=null;
- f.innerHTML=`<div class="co-scroll"><h3>Total: ${e(dinero(p.total))}</h3><label>Modalidad<select name="modalidad"><option value="CONTADO">Contado</option><option value="CUENTA_CORRIENTE">Cuenta corriente</option><option value="PARCIAL">Pago parcial</option></select></label>
+ f.innerHTML=`<div class="co-scroll"><div class="co-discount-summary"><div><span>Subtotal</span><strong>${e(dinero(p.total))}</strong></div><div><span>Descuento</span><strong id="coDescuentoImporte">${e(dinero(0))}</strong></div></div><div class="co-row"><label>Tipo de descuento<select name="tipo_descuento"><option value="PESOS">Pesos ($)</option><option value="PORCENTAJE">Porcentaje (%)</option></select></label><label>Descuento<input name="valor_descuento" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label></div><p class="co-discount-error" id="coDescuentoError" role="status" hidden></p><label>Modalidad<select name="modalidad"><option value="CONTADO">Contado</option><option value="CUENTA_CORRIENTE">Cuenta corriente</option><option value="PARCIAL">Pago parcial</option></select></label>
  <label>Buscar cliente (opcional al contado)<input name="buscar" placeholder="Nombre" autocomplete="off"></label><div class="co-results"></div><p id="coCliente">Consumidor final</p><button type="button" class="vi-client-btn alt" id="coSinCliente">Usar consumidor final</button>
  <label id="coMedio">Medio de pago<select name="medio"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia</option><option value="DEBITO">Débito</option><option value="CREDITO">Crédito</option><option value="OTRO">Otro</option></select></label>
  <label id="coAnticipo" style="display:none">Importe cobrado<input name="anticipo" type="number" min="0" step="0.01" value="0"></label>
- <p class="co-muted">Se verifica el stock, se confirma una única venta y se ofrecen los comprobantes disponibles.</p></div><div class="co-footer"><button class="vi-client-btn" type="submit">Confirmar venta</button></div>`;
- const res=f.querySelector('.co-results');
- f.elements.modalidad.onchange=()=>{f.querySelector('#coMedio').style.display=f.elements.modalidad.value==='CUENTA_CORRIENTE'?'none':'grid';f.querySelector('#coAnticipo').style.display=f.elements.modalidad.value==='PARCIAL'?'grid':'none';};
+ <p class="co-muted">Se verifica el stock, se confirma una única venta y se ofrecen los comprobantes disponibles.</p></div><div class="co-footer"><p class="co-final-price">Total a cobrar: <strong id="coTotalCobro">${e(dinero(p.total))}</strong></p><button class="vi-client-btn" type="submit">Confirmar venta</button></div>`;
+ const res=f.querySelector('.co-results'),gross=Math.round(Number(p.total)*100),dType=f.elements.tipo_descuento,dValue=f.elements.valor_descuento;
+ function discountDetails(){
+  const raw=dValue.value.trim(),n=raw===''?0:Number(raw),hundredths=Math.round(n*100);
+  if(dValue.validity.badInput||!Number.isFinite(n)||n<0||!Number.isSafeInteger(hundredths)||Math.abs(n*100-hundredths)>0.00001)return {error:'Ingresá un descuento válido, con hasta dos decimales.'};
+  if(dType.value==='PORCENTAJE'&&hundredths>=10000)return {error:'El descuento debe ser menor al 100%.'};
+  const cents=dType.value==='PORCENTAJE'?Number((BigInt(gross)*BigInt(hundredths)+5000n)/10000n):hundredths;
+  if(n>0&&(cents<=0||cents>=gross))return {error:'El descuento debe ser mayor a cero y menor al subtotal.'};
+  return {cents,net:(gross-cents)/100,amount:n,type:dType.value};
+ }
+ function refreshDiscount(){
+  const dc=discountDetails(),err=f.querySelector('#coDescuentoError');
+  err.hidden=!dc.error;err.textContent=dc.error||'';
+  f.querySelector('#coDescuentoImporte').textContent=dc.error?'—':'− '+dinero(dc.cents/100);
+  f.querySelector('#coTotalCobro').textContent=dc.error?'—':dinero(dc.net);
+  f.querySelector('[type=submit]').disabled=!!dc.error||locked();
+  f.elements.anticipo.max=dc.error?'0':String(Math.max(0,Math.round(dc.net*100-1)/100));
+ }
+ dType.onchange=()=>{dValue.value='0';feedback(d,'');refreshDiscount();};dValue.oninput=()=>{feedback(d,'');refreshDiscount();};
+ refreshDiscount();
+ f.elements.modalidad.onchange=()=>{f.querySelector('#coMedio').style.display=f.elements.modalidad.value==='CUENTA_CORRIENTE'?'none':'grid';f.querySelector('#coAnticipo').style.display=f.elements.modalidad.value==='PARCIAL'?'grid':'none';f.elements.anticipo.disabled=f.elements.modalidad.value!=='PARCIAL';};f.elements.modalidad.onchange();
  f.elements.buscar.oninput=()=>{selected=null;f.querySelector('#coCliente').textContent='Consumidor final';const current=++seq,term=f.elements.buscar.value.trim().replace(/[%_\\]/g,'');clearTimeout(delay);res.replaceChildren();if(!term)return;delay=setTimeout(async()=>{
   try{const {data,error}=await v.ctx.client.from('clientes').select('id_cliente,nombre,apellido').eq('id_negocio',v.ctx.business).eq('estado','ACTIVO').ilike('nombre','%'+term+'%').order('nombre').limit(40);if(!d.open||!live(v)||current!==seq)return;if(error)throw error;clients=data||[];res.innerHTML=clients.map((c,i)=>`<button type="button" class="co-result" data-client="${i}">${e([c.nombre,c.apellido].filter(Boolean).join(' '))}</button>`).join('')||'Sin coincidencias.';}catch(err){if(d.open&&current===seq)res.textContent=err.message;}
  },300);};
@@ -380,15 +447,18 @@ function charge(v,p){
  f.onsubmit=async ev=>{
   ev.preventDefault();if(locked()||!live(v))return;
   if(vicoraBloquearEdicion())return feedback(d,'Operación no habilitada.','Revisá el estado de la suscripción.','warning');
-  const modalidad=f.elements.modalidad.value,anticipo=Number(f.elements.anticipo.value);
+  const modalidad=f.elements.modalidad.value,anticipo=Number(f.elements.anticipo.value),dc=discountDetails();
+  if(dc.error)return feedback(d,'Descuento inválido.',dc.error,'warning');
   if(modalidad!=='CONTADO'&&!selected)return feedback(d,'Cliente requerido.','Seleccioná un cliente registrado.','warning');
-  if(modalidad==='PARCIAL'&&!(anticipo>0&&anticipo<Number(p.total)))return feedback(d,'Anticipo inválido.','Debe ser mayor a cero y menor al total.','warning');
+  if(modalidad==='PARCIAL'&&!(Number.isFinite(anticipo)&&anticipo>0&&anticipo<dc.net&&Math.abs(anticipo*100-Math.round(anticipo*100))<0.00001))return feedback(d,'Anticipo inválido.','Debe ser mayor a cero y menor al total.','warning');
   const payload={modalidad,medio:f.elements.medio.value,anticipo:modalidad==='PARCIAL'?anticipo:0,id_cliente:selected?.id_cliente||null};
-  busy=true;const submit=f.querySelector('[type=submit]');submit.disabled=true;feedback(d,'Verificando caja…','','info');refreshLocks();
+  busy=true;const submit=f.querySelector('[type=submit]'),fields=[...f.querySelectorAll('input,select')].filter(el=>!el.disabled);fields.forEach(el=>el.disabled=true);submit.disabled=true;feedback(d,'Verificando caja…','','info');refreshLocks();
   try{if(typeof venAdvertirCaja==='function'&&!(await venAdvertirCaja(modalidad))){feedback(d,'La venta no se registró.','Revisá Caja o volvé a intentar.','warning');return;}
-   if(!live(v)||!d.open)return;busy=false;await operate('COBRAR',p,payload,d);
+   if(!live(v)||!d.open)return;
+   if(dc.cents>0){payload.tipo_descuento=dc.type;payload.valor_descuento=dc.amount;}
+   busy=false;await operate(dc.cents>0?'COBRAR_DESCUENTO':'COBRAR',p,payload,d);
   }catch(err){feedback(d,'No se pudo confirmar.',err.message||'Revisá la conexión.');}
-  finally{busy=false;submit.disabled=false;refreshLocks();}
+  finally{busy=false;if(d.open){fields.forEach(el=>el.disabled=false);f.elements.modalidad.onchange();refreshDiscount();}refreshLocks();}
  };
 }
 async function openSale(id,reciente){
@@ -403,21 +473,21 @@ async function operate(action,p,data,dialog){
 }
 async function retry(){if(!busy&&pendiente&&same(ctx))return send(pendiente);}
 async function send(req,dialog){
- const c=ctx;busy=true;savePending(req);if(dialog){dialog.querySelectorAll('button').forEach(b=>b.disabled=true);feedback(dialog,req.p_accion==='COBRAR'?'Confirmando venta…':req.p_accion==='CANCELAR'?'Cancelando pedido…':'Guardando pedido…','','info');}renderConfig();if(live(view))render(view);refreshLocks();
+ const c=ctx;busy=true;savePending(req);if(dialog){dialog.querySelectorAll('button').forEach(b=>b.disabled=true);feedback(dialog,isCharge(req.p_accion)?'Confirmando venta…':req.p_accion==='CANCELAR'?'Cancelando pedido…':'Guardando pedido…','','info');}renderConfig();if(live(view))render(view);refreshLocks();
  try{
   const {data,error}=await c.client.rpc('vicora_comanda_operar',req);
   if(!same(c))return;
   if(error){
    // Excepción SQL explícita => la transacción se revirtió. Fallos de transporte => mismo token.
    if(/^(P0001|22...|23...|42501|40...)$/.test(String(error.code||''))){savePending(null);
-    feedback(dialog,req.p_accion==='COBRAR'?'No se pudo confirmar la venta.':'No se registró el cambio.',orderError(req,error),'error');
+    feedback(dialog,isCharge(req.p_accion)?'No se pudo confirmar la venta.':'No se registró el cambio.',orderError(req,error),'error');
    }else {notify('Respuesta no confirmada','Usá «Verificar operación». No generes otro pedido o venta.','advertencia');dialog?.close();}
    return;
   }
   if(data?.ok!==true){notify('Respuesta no confirmada','Verificá la misma operación.','advertencia');dialog?.close();return;}
   savePending(null);dialog?.close();
   if(req.p_accion==='CONFIGURAR'){cfg=data.habilitado===true;updateNav();notify('Configuración guardada',cfg?'Comandas habilitadas.':'Comandas deshabilitadas.','exito');}
-  else if(req.p_accion==='COBRAR'&&data.id_venta){notify('Venta confirmada','Venta '+data.id_venta,'exito');if(live(view))await openSale(data.id_venta,!data.repetida);}
+  else if(isCharge(req.p_accion)&&data.id_venta){notify('Venta confirmada','Venta '+data.id_venta,'exito');if(live(view))await openSale(data.id_venta,!data.repetida);}
   else notify('Comanda actualizada','El cambio quedó registrado.','exito');
  }catch(err){if(same(c)){notify('Respuesta no confirmada','Verificá la operación antes de intentar otra.','advertencia');dialog?.close();}}
  finally{busy=false;if(same(c)){if(dialog?.open)dialog.querySelectorAll('button').forEach(b=>b.disabled=false);renderConfig();if(live(view)){render(view);refresh(view);}refreshLocks();}}
