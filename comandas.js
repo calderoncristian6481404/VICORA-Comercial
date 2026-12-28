@@ -44,6 +44,19 @@ function css(){
  .co-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
  .co-top{justify-content:space-between;margin-bottom:16px}
  .co-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;align-items:start}
+ .co-grid.co-kitchen{grid-template-columns:1fr}
+ .co-grid.co-kitchen.co-kitchen-board{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+ .co-board-column{display:flex;flex-direction:column;gap:10px;min-width:0;padding:10px;border:1px solid #d8e2ed;border-radius:14px;background:#f0f4f9}
+ .co-board-column[data-state="PENDIENTE"]{background:#fffbef;border-color:#f3dfac}
+ .co-board-column[data-state="PREPARANDO"]{background:#f1f7ff;border-color:#c9dcfb}
+ .co-board-column[data-state="LISTO"]{background:#f0faf4;border-color:#c7e7d3}
+ .co-board-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 4px 7px}
+ .co-board-head h3{margin:0;font-size:17px;font-weight:800;color:#172b43}
+ .co-board-head .co-board-count{min-width:28px;text-align:center}
+ .co-board-empty{margin:0;padding:16px 10px;text-align:center;color:#53667e;font-size:14px}
+ .co-kitchen-board .co-card{min-width:0}
+ .co-kitchen-board .co-card-toggle{gap:8px;padding:12px}
+ .co-kitchen-board .co-card-detail{padding-inline:12px}
  .co-card,.co-panel{border:1px solid #d5e0ed;border-radius:14px;background:#fff;color:#172b43;padding:16px;box-shadow:0 3px 12px #172b4309}
  .co-card h3{margin:0;font-size:20px;overflow-wrap:anywhere}
  .co-card.co-compact{padding:0;overflow:hidden}
@@ -173,7 +186,7 @@ function confirmConfig(){
 function stop(){
  const v=view;view=null;
  if(!v)return;
- clearInterval(v.timer);clearTimeout(v.debounce);v.observer?.disconnect();v.modalCleanup?.();
+ clearInterval(v.timer);clearTimeout(v.debounce);v.observer?.disconnect();v.boardObserver?.disconnect();if(v.boardResize)window.removeEventListener('resize',v.boardResize);v.modalCleanup?.();
  document.removeEventListener('visibilitychange',v.visibility);
  if(audio&&audio.state==='running')audio.suspend().catch(()=>{});
  if(v.channel)Promise.resolve(v.ctx.client.removeChannel(v.channel)).catch(()=>{});
@@ -186,7 +199,13 @@ function show(button){
  <div class="co-row co-top" id="coTabs">${btn('Pedidos','pedidos')}${btn('Cocina','cocina','','alt')}${btn('Historial','historial','','alt')}${btn('Actualizar','actualizar','','alt')}</div>
  <div id="coPending"></div><div id="coTools" class="co-row co-top"></div><div id="coStatus" class="co-status" role="status" aria-live="polite">Cargando comandas…</div><div id="coCards"></div><div id="coHistoryPages"></div><div id="coDialogs"></div></section>`;
  const v={ctx,root:$id(rootId),tab:'pedidos',rows:[],expanded:new Set(),known:null,healthy:false,loading:false,queued:false,sound:false,lastSuccess:0,error:'',historyDate:localDay(),historyPage:0,historyHasNext:false};
- view=v;v.root.onclick=ev=>click(v,ev);v.root.onchange=ev=>{if(ev.target.id==='coHistoryDate'&&v.tab==='historial'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)&&ev.target.value<=localDay())changeHistory(v,ev.target.value,0);};
+ view=v;
+ // Se basa en el ancho real del módulo, también si el menú lateral está abierto.
+ v.boardWide=v.root.clientWidth>=900;
+ v.boardResize=()=>{if(!live(v))return;const wide=v.root.clientWidth>=900;if(v.boardWide===wide)return;v.boardWide=wide;if(v.tab==='cocina')render(v);};
+ if(typeof ResizeObserver==='function'){v.boardObserver=new ResizeObserver(v.boardResize);v.boardObserver.observe(v.root);}
+ else window.addEventListener('resize',v.boardResize);
+ v.root.onclick=ev=>click(v,ev);v.root.onchange=ev=>{if(ev.target.id==='coHistoryDate'&&v.tab==='historial'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.target.value)&&ev.target.value<=localDay())changeHistory(v,ev.target.value,0);};
  v.observer=new MutationObserver(()=>{if(!v.root.isConnected)stop();});
  v.observer.observe(container,{childList:true});
  v.visibility=()=>{if(live(v)&&!document.hidden)refresh(v);};document.addEventListener('visibilitychange',v.visibility);
@@ -251,8 +270,8 @@ function render(v){
   if(!$id('coHistoryDate'))tools.innerHTML=`<div class="co-history-tools"><label>Fecha de cierre<input type="date" id="coHistoryDate" max="${e(localDay())}" value="${e(v.historyDate)}"></label>${btn('Hoy','hoy','','alt')}</div>`;
   const input=$id('coHistoryDate');if(input.value!==v.historyDate)input.value=v.historyDate;input.max=localDay();
  }else tools.innerHTML=v.tab==='pedidos'?btn('+ Nuevo pedido','crear'):btn(v.sound?'Silenciar aviso':'Activar aviso sonoro','sonido','','alt');
- const box=$id('coCards');box.className='co-grid'+(v.tab==='cocina'?' co-kitchen':'');
- box.innerHTML=v.rows.map(p=>{
+ const box=$id('coCards'),board=v.tab==='cocina'&&v.boardWide;box.className='co-grid'+(v.tab==='cocina'?' co-kitchen':'')+(board?' co-kitchen-board':'');
+ const renderCard=p=>{
   const kitchen=v.tab==='cocina',open=activos.includes(p.estado),lines=Array.isArray(p.lineas)?p.lineas:[];
   const pending=lines.some(l=>l.estado==='PENDIENTE'),prep=lines.some(l=>l.estado==='PREPARANDO');
   const buttons=kitchen?((pending?btn('Iniciar preparación','preparar',p.id_comanda):'')+(prep?btn('Marcar preparados como listos','listo',p.id_comanda):'')):open?
@@ -270,7 +289,14 @@ function render(v){
   </button><div class="co-card-detail" id="${e(detailId)}"${expanded?'':' hidden'}>
   <ul>${lines.map(l=>`<li class="co-line"><div class="co-row" style="justify-content:space-between"><strong>${e(l.cantidad)} × ${e(l.nombre)}</strong><span class="co-label co-${e(l.estado)}">${e(estados[l.estado]||l.estado)}</span></div>${l.nota?`<span class="co-note">${e(l.nota)}</span>`:''}${kitchen?'':`<small>${e(dinero(l.cantidad*l.precio))}</small>`}</li>`).join('')}</ul>
   ${kitchen?'':`${discount>0?`<p class="co-muted">Subtotal ${e(dinero(venta.subtotal))} · Descuento −${e(dinero(discount))}</p>`:''}<p class="co-total">${historic&&p.estado==='COBRADA'&&!venta?'Subtotal del pedido':'Total'} ${e(dinero(amount))}</p>`}<div class="co-actions">${buttons}</div></div></article>`;
- }).join('')||'<div class="co-panel">'+(v.tab==='historial'?'No hay comandas cerradas para esta fecha.':'No hay comandas para mostrar.')+'</div>';
+ };
+ if(board){
+  const headings={PENDIENTE:'Pendientes',PREPARANDO:'Preparando',LISTO:'Listos'};
+  box.innerHTML=activos.map(state=>{
+   const orders=v.rows.filter(p=>p.estado===state);
+   return `<section class="co-board-column" data-state="${state}" aria-labelledby="coBoard-${state}"><header class="co-board-head"><h3 id="coBoard-${state}">${headings[state]}</h3><span class="co-label co-${state} co-board-count" aria-label="${orders.length} pedidos">${orders.length}</span></header>${orders.map(renderCard).join('')||'<p class="co-board-empty">Sin pedidos</p>'}</section>`;
+  }).join('');
+ }else box.innerHTML=v.rows.map(renderCard).join('')||'<div class="co-panel">'+(v.tab==='historial'?'No hay comandas cerradas para esta fecha.':'No hay comandas para mostrar.')+'</div>';
  const pages=$id('coHistoryPages');pages.innerHTML=v.tab==='historial'?`<div class="co-history-pages"><button class="vi-client-btn alt" type="button" data-co="anterior" ${v.historyPage===0?'disabled':''}>Anterior</button><span>Página ${v.historyPage+1}</span><button class="vi-client-btn alt" type="button" data-co="siguiente" ${v.historyHasNext?'':'disabled'}>Siguiente</button></div>`:'';
 
  refreshLocks();
