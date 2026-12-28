@@ -52,6 +52,6 @@ BEGIN
   END IF;
  END LOOP;
  RETURN acumulado;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION vicora_comandas_priv.nuevas_lineas(text,jsonb) FROM PUBLIC,anon,authenticated;
 COMMIT;

@@ -58,9 +58,9 @@ function css(){
  .co-card-detail .co-total{font-size:18px;font-weight:800;margin:8px 0}
  .co-card-detail .co-line strong{font-size:16px}
  .co-kitchen .co-card-detail .co-line strong{font-size:20px}
- .co-add-button{background:#dcfce7!important;color:#166534!important;border:1px solid #86efac!important}
- .co-add-button:hover:not(:disabled){background:#bbf7d0!important}
- .co-add-button:disabled{opacity:.58!important}
+ #contenidoPrincipal #coModulo button.co-add-button{background:#dcfce7!important;color:#166534!important;border:1px solid #86efac!important}
+ #contenidoPrincipal #coModulo button.co-add-button:hover:not(:disabled){background:#bbf7d0!important}
+ #contenidoPrincipal #coModulo button.co-add-button:disabled{opacity:.58!important}
  .co-stock{margin:2px 0 6px;padding:8px 10px;border-radius:8px;background:#ecfdf5;color:#166534;font-size:14px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
  .co-stock[data-kind="error"]{background:#fff1f2;color:#991b1b;border:1px solid #fecdd3}
  .co-stock[hidden]{display:none!important}
