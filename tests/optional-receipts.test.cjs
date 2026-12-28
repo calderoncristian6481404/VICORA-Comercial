@@ -95,3 +95,109 @@ test('sales quantity step is one; manual fractional entry and stock checks are u
  input.value='0.375';input.onchange();assert.equal(ctx.venSubtotal(),1125);
  for(const invalid of ['0','-1','6']){input.value=invalid;input.onchange();assert.equal(ctx.venSubtotal(),1125);}
 });
+
+
+// Presupuesto convertido: la transacción comercial es única; la misma UI de
+// Ventas decide el comprobante y solo la elección explícita inicia ARCA.
+function pantallaPresupuesto({respuesta={data:{ok:true,id_venta:'VEN-PRE-001',total:8000},error:null},confirmar=async()=>true}={}){
+ const s=screen(true),{ctx,elements,events}=s;
+ const boton={disabled:false,textContent:'Confirmar venta',isConnected:true};
+ Object.assign(elements,{
+  preModal:{innerHTML:'conversion',querySelectorAll:()=>[]},
+  preConvConfirmar:boton,
+  preConvCerrar:{isConnected:true},preConvCancelar:{isConnected:true},
+  preConvModalidad:{value:'CONTADO'},preConvMedio:{value:'EFECTIVO'},
+  preConvAnticipo:{value:'0'}
+ });
+ const nav={};
+ ctx.document.getElementById=id=>elements[id]||null;
+ ctx.document.querySelector=selector=>selector.includes("mostrarModulo('ventas', this)")?nav:null;
+ ctx.seleccionar=b=>{assert.equal(b,nav);events.push(['ventas']);};
+ ctx.confirmarVicora=confirmar;
+ ctx.db={rpc:async(name,args)=>{events.push(['rpc',name,JSON.parse(JSON.stringify(args))]);return respuesta;}};
+ ctx.venCss=()=>{};
+ ctx.venCargar=async()=>{events.push(['cargar ventas']);};
+ Object.defineProperty(elements.contenidoPrincipal={},'innerHTML',{
+  set(){boton.isConnected=false;delete elements.preModal;elements.venModal={};}
+ });
+ vm.runInContext(fs.readFileSync(require.resolve('../presupuestos.js'),'utf8'),ctx);
+ ctx.preCargar=async()=>{};
+ ctx.preVer=async()=>{};
+ const presupuesto={id_presupuesto:'PRE-A',numero:7,id_cliente:'CLIENTE-A',total:8000};
+ return {...s,boton,presupuesto,convertir:()=>ctx.preConfirmarConversion(presupuesto)};
+}
+test('convertir presupuesto confirma una sola venta y ofrece los tres comprobantes de Ventas',async()=>{
+ const s=pantallaPresupuesto();await s.convertir();
+ const {events,elements}=s;
+ const rpc=events.filter(e=>e[0]==='rpc');
+ assert.equal(rpc.length,1);
+ assert.equal(rpc[0][1],'vicora_convertir_presupuesto_venta');
+ assert.deepEqual(rpc[0][2],{p_id_negocio:'COMMERCE-A',p_id_presupuesto:'PRE-A',p_modalidad_cobro:'CONTADO',p_medio_pago:'EFECTIVO',p_cobrado_inicial:0});
+ assert.match(elements.venModal.innerHTML,/Ticket común \(no fiscal\)/);
+ assert.match(elements.venModal.innerHTML,/Factura electrónica ARCA/);
+ assert.match(elements.venModal.innerHTML,/Más tarde/);
+ assert.equal(events.filter(e=>e[0]==='fiscal').length,0);
+ await elements.venElegirArca.onclick();
+ assert.deepEqual(events.filter(e=>e[0]==='fiscal').map(e=>e[1].saleRef),['VEN-PRE-001']);
+ assert.equal(events.find(e=>e[0]==='fiscal')[2].print,true);
+ assert.equal(events.filter(e=>e[0]==='rpc').length,1);
+});
+test('ticket común y más tarde de un presupuesto convertido no llaman a ARCA',async()=>{
+ for(const elegir of ['venElegirComun','venElegirMasTarde']){
+  const s=pantallaPresupuesto();await s.convertir();await s.elements[elegir].onclick();
+  assert.equal(s.events.filter(e=>e[0]==='rpc').length,1);
+  assert.equal(s.events.filter(e=>e[0]==='fiscal').length,0);
+  assert.deepEqual(s.events.filter(e=>e[0]==='ticket').map(e=>e[1]),elegir==='venElegirComun'?['VEN-PRE-001']:[]);
+ }
+});
+test('cancelación, suscripción vencida y rechazo de conversión no abren selector fiscal',async()=>{
+ const cancelada=pantallaPresupuesto({confirmar:async()=>false});await cancelada.convertir();
+ assert.equal(cancelada.events.filter(e=>e[0]==='rpc').length,0);
+ assert.equal(cancelada.boton.disabled,false);
+ const vencida=pantallaPresupuesto();vencida.ctx.vicoraExigirSuscripcionVigente=async()=>{throw Error('Vencida');};
+ await vencida.convertir();assert.equal(vencida.events.filter(e=>e[0]==='rpc').length,0);
+ const fallida=pantallaPresupuesto({respuesta:{data:null,error:Error('Stock insuficiente')}});await fallida.convertir();
+ assert.equal(fallida.events.filter(e=>e[0]==='rpc').length,1);
+ for(const s of [cancelada,vencida,fallida]){
+  assert.equal(s.events.filter(e=>e[0]==='ventas'||e[0]==='fiscal').length,0);
+  assert.equal(s.boton.disabled,false);
+ }
+});
+test('doble clic durante el diálogo de confirmación no duplica la conversión',async()=>{
+ let confirmar;
+ const s=pantallaPresupuesto({confirmar:()=>new Promise(r=>confirmar=r)});
+ const primera=s.convertir();await s.convertir();confirmar(true);await primera;
+ assert.equal(s.events.filter(e=>e[0]==='rpc').length,1);
+});
+test('si falla la vista luego del éxito, la venta queda confirmada y no se ofrece reintentar',async()=>{
+ const s=pantallaPresupuesto();s.ctx.mostrarVentas=async()=>{throw Error('Fallo de vista');};
+ await s.convertir();
+ assert.equal(s.events.filter(e=>e[0]==='rpc').length,1);
+ assert.equal(s.events.filter(e=>e[0]==='fiscal').length,0);
+ assert.equal(s.boton.disabled,true);
+ assert.ok(s.events.some(e=>e[0]==='message'&&e[1]==='Venta registrada'));
+ assert.ok(!s.events.some(e=>e[0]==='message'&&e[1]==='No se pudo verificar la conversión'));
+});
+test('presupuesto convertido anterior abre la venta existente, sin mutaciones ni envío fiscal',async()=>{
+ const s=pantallaPresupuesto();await s.ctx.preAbrirVentaVinculada('VEN-ANTERIOR',false);
+ assert.deepEqual(s.events.filter(e=>e[0]==='ticket').map(e=>e[1]),['VEN-ANTERIOR']);
+ assert.equal(s.events.filter(e=>e[0]==='rpc'||e[0]==='fiscal').length,0);
+ const source=fs.readFileSync(require.resolve('../presupuestos.js'),'utf8');
+ assert.match(source,/id="preVerVenta">Ver venta y comprobantes/);
+ assert.match(source,/preAbrirVentaVinculada\(d\.id_venta,false\)/);
+});
+test('presupuesto confirmado sin referencia de venta no inventa identificador ni reintenta',async()=>{
+ const s=pantallaPresupuesto({respuesta:{data:{ok:true,total:8000},error:null}});
+ await s.convertir();
+ assert.equal(s.events.filter(e=>e[0]==='rpc').length,1);
+ assert.equal(s.events.filter(e=>e[0]==='ventas'||e[0]==='fiscal').length,0);
+ assert.equal(s.boton.disabled,true);
+ assert.ok(s.events.some(e=>e[0]==='message'&&e[1]==='Venta registrada'));
+});
+
+test('cambiar de presupuesto mientras se confirma no registra la operación anterior',async()=>{
+ let confirmar;
+ const s=pantallaPresupuesto({confirmar:()=>new Promise(r=>confirmar=r)});
+ const anterior=s.convertir();s.boton.isConnected=false;confirmar(true);await anterior;
+ assert.equal(s.events.filter(e=>e[0]==='rpc'||e[0]==='fiscal').length,0);
+});
