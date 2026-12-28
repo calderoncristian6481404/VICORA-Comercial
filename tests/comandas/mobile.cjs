@@ -28,6 +28,11 @@ window.venAdvertirCaja=async()=>true;
 window.preAbrirVentaVinculada=async(id)=>{window.saleOpened=id;};
 const readyOrder={id_comanda:'ready',numero:8,tipo:'MESA',referencia:'8',estado:'LISTO',revision:1,total:1000,creado:'2026-12-28T12:00:00Z',lineas:[{id_linea:'old',id_producto:'p1',nombre:'Producto de prueba',cantidad:10,precio:100,estado:'LISTO',nota:'Sin cebolla'}]};
 const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_comanda:'mesa-'+i,numero:i+10,referencia:String(i+10),lineas:Array.from({length:5},(_,j)=>({...readyOrder.lineas[0],id_linea:'item-'+i+'-'+j,id_producto:'p-other'}))}))];
+window.boardFixture=false;
+const kitchenOrder=(id,n,state)=>({...readyOrder,id_comanda:id,numero:n,referencia:String(n),estado:state,lineas:[{...readyOrder.lineas[0],id_linea:'line-'+id,nombre:'Pedido de cocina '+n,estado:state}]});
+const boardOrders=[kitchenOrder('k-p1',1,'PENDIENTE'),kitchenOrder('k-b1',2,'PREPARANDO'),kitchenOrder('k-l1',3,'LISTO'),kitchenOrder('k-p2',4,'PENDIENTE'),kitchenOrder('k-b2',5,'PREPARANDO')];
+function boardTransition(id,state){const o=boardOrders.find(x=>x.id_comanda===id);if(!o)return;o.estado=state;o.revision++;o.lineas.forEach(l=>l.estado=state);}
+window.boardRemote=(id,state)=>{boardTransition(id,state);window.boardRealtime?.();};
 window.mockStock=32;const product=()=>({id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100,stock:window.mockStock});
 window.manyProducts=false;
 const products=()=>[product(),...Array.from({length:7},(_,i)=>({id_producto:'p-list-'+i,nombre:i===2?'Producto de prueba con nombre muy largo que se tiene que acomodar en varias líneas sin pisar el stock disponible de este u otro producto':'Producto '+(i+2),precio_venta:3500+i*100,stock:i+19}))];
@@ -43,12 +48,12 @@ const fake={
  from(table){const q={},filters={};for(const key of ['eq','order','ilike','limit'])q[key]=()=>q;
  q.select=columns=>(filters.columns=columns,q);q.in=(field,value)=>(filters.states=value,q);q.gte=(field,value)=>(filters.from=value,q);q.lt=(field,value)=>(filters.to=value,q);
  q.maybeSingle=async()=>({data:table==='productos'?product():{habilitado:window.mockCfg},error:null});
- q.range=async(start,end)=>{if(filters.states?.includes('COBRADA')){window.historyRequests.push({...filters,start,end});return {data:history.filter(o=>o.actualizado>=filters.from&&o.actualizado<filters.to).sort((a,b)=>b.actualizado.localeCompare(a.actualizado)).slice(start,end+1),error:null};}return {data:orders,error:null};};
+ q.range=async(start,end)=>{if(filters.states?.includes('COBRADA')){window.historyRequests.push({...filters,start,end});return {data:history.filter(o=>o.actualizado>=filters.from&&o.actualizado<filters.to).sort((a,b)=>b.actualizado.localeCompare(a.actualizado)).slice(start,end+1),error:null};}return {data:window.boardFixture?boardOrders:orders,error:null};};
  q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?(window.manyProducts?products():[product()]):[],error:null}).then(resolve,reject);
  return q;},
- channel(){const c={on(){return c;},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c;}};return c;},
+ channel(){const c={on(event,filter,cb){window.boardRealtime=cb;return c;},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c;}};return c;},
  removeChannel:async()=>{},
- rpc:async(name,req)=>{calls.push({name,req});if(req.p_accion==='COBRAR'&&!failedOnce){failedOnce=true;return {data:null,error:{code:'P0001',message:'Stock insuficiente para p1. Disponible: 3.000'}};}if(req.p_accion==='CONFIGURAR'){window.mockCfg=req.p_datos.habilitado;return {data:{ok:true,habilitado:window.mockCfg},error:null};}return {data:{ok:true,id_venta:['COBRAR','COBRAR_DESCUENTO'].includes(req.p_accion)?'VENTA-SIMULADA':null},error:null};}
+ rpc:async(name,req)=>{calls.push({name,req});if(window.boardFixture&&['PREPARAR','LISTO'].includes(req.p_accion))boardTransition(req.p_id,req.p_accion==='PREPARAR'?'PREPARANDO':'LISTO');if(req.p_accion==='COBRAR'&&!failedOnce){failedOnce=true;return {data:null,error:{code:'P0001',message:'Stock insuficiente para p1. Disponible: 3.000'}};}if(req.p_accion==='CONFIGURAR'){window.mockCfg=req.p_datos.habilitado;return {data:{ok:true,habilitado:window.mockCfg},error:null};}return {data:{ok:true,id_venta:['COBRAR','COBRAR_DESCUENTO'].includes(req.p_accion)?'VENTA-SIMULADA':null},error:null};}
 };
 </script><script>${app}</script>
 <script>window.ready=vicoraComandasInstalar({db:fake,role:'ADMINISTRADOR',business:'TEST',user:'test-user'}).then(()=>vicoraMostrarComandas(document.getElementById('vicoraComandasMenu')));</script></body></html>`;
@@ -240,5 +245,34 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  assert(await evalPage("document.querySelector('dialog[open] h2').textContent.includes('Activar')"));
  m=await layout();await tap(m.button);
  await until(()=>evalPage("window.calls.length===6&&window.mockCfg&&!document.querySelector('dialog[open]')"),'enable config');
- console.log('Comandas UI OK: native desktop unit arrows and manual decimals, discounts in pesos and %, validation and fixed net total, dated 20-row history, branded enable/disable, 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
+ // Se verifica el tablero con varias mesas por estado y cambios de estado desde dos dispositivos.
+ await size(1600,900,false);await sleep(120);
+ await evalPage("window.boardFixture=true;vicoraMostrarComandas(document.getElementById('vicoraComandasMenu'));document.querySelector('[data-co=cocina]').click()");
+ await until(()=>evalPage("document.querySelectorAll('.co-board-column').length===3&&document.querySelectorAll('.co-board-column .co-card').length===5"),'desktop board');
+ const columns=await evalPage("Array.from(document.querySelectorAll('.co-board-column')).map(c=>({state:c.dataset.state,count:c.querySelectorAll('.co-card').length,left:c.getBoundingClientRect().left,right:c.getBoundingClientRect().right,top:c.getBoundingClientRect().top}))");
+ assert.deepEqual(columns.map(c=>[c.state,c.count]),[['PENDIENTE',2],['PREPARANDO',2],['LISTO',1]]);
+ assert(columns.every((c,i)=>i===0||(c.left>columns[i-1].right&&Math.abs(c.top-columns[0].top)<2)),'board has three independent horizontal columns');
+ const cardTop=async id=>evalPage("document.querySelector('[data-co=detalle][data-id="+JSON.stringify(id)+"]').closest('.co-card').getBoundingClientRect().top");
+ const before=await cardTop('k-b2'),pBefore=await cardTop('k-p2');
+ await evalPage("document.querySelector('[data-co=detalle][data-id=k-p1]').click()");
+ assert(await cardTop('k-p2')>pBefore+20,'expanded card pushes only its own column');
+ assert(Math.abs(await cardTop('k-b2')-before)<2,'other column stays compact with no blank gap');
+ await evalPage("document.querySelector('[data-co=preparar][data-id=k-p1]').click()");
+ await until(()=>evalPage("!!document.querySelector('.co-board-column[data-state=PREPARANDO] [data-id=k-p1][data-co=detalle]')"),'pending moved to preparing');
+ assert(await evalPage("document.querySelector('#coDetalle-k-p1').hidden===false"),'open card remains open across state change');
+ await evalPage("document.querySelector('[data-co=listo][data-id=k-p1]').click()");
+ await until(()=>evalPage("!!document.querySelector('.co-board-column[data-state=LISTO] [data-id=k-p1][data-co=detalle]')"),'preparing moved to ready');
+ await evalPage("window.boardRemote('k-p2','PREPARANDO')");
+ await until(()=>evalPage("!!document.querySelector('.co-board-column[data-state=PREPARANDO] [data-id=k-p2][data-co=detalle]')"),'remote update moved another mesa');
+ assert(await evalPage("document.querySelector('.co-board-column[data-state=PENDIENTE] .co-board-empty').textContent==='Sin pedidos'"),'empty lane remains visible');
+ assert.equal(await evalPage("document.querySelectorAll('.co-card').length"),5,'no duplicate orders after moves');
+ await size(768,1024,true);await sleep(200);
+ await until(()=>evalPage("document.querySelectorAll('.co-board-column').length===0&&document.querySelectorAll('#coCards>.co-card').length===5"),'portrait tablet compact list');
+ await size(390,720,true);await sleep(120);
+ assert(await evalPage("document.querySelectorAll('#coCards>.co-card').length===5&&document.querySelector('#coDetalle-k-p1').hidden===false"),'phone remains compact with expansion preserved');
+ await size(1600,900,false);await sleep(200);
+ await until(()=>evalPage("document.querySelectorAll('.co-board-column').length===3&&document.querySelectorAll('.co-card').length===5"),'desktop board restored after resize');
+ await evalPage("document.querySelector('[data-co=pedidos]').click()");
+ await until(()=>evalPage("document.querySelectorAll('#coCards>.co-card').length===5&&!document.querySelector('.co-board-column')"),'Pedidos unchanged on desktop');
+ console.log('Comandas UI OK: independent kitchen columns, live state moves, desktop/tablet/phone layout and preserved expansion, native desktop unit arrows and manual decimals, discounts in pesos and %, validation and fixed net total, dated 20-row history, branded enable/disable, 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});
