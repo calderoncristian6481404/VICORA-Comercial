@@ -58,6 +58,12 @@ function css(){
  .co-card-detail .co-total{font-size:18px;font-weight:800;margin:8px 0}
  .co-card-detail .co-line strong{font-size:16px}
  .co-kitchen .co-card-detail .co-line strong{font-size:20px}
+ .co-add-button{background:#dcfce7!important;color:#166534!important;border:1px solid #86efac!important}
+ .co-add-button:hover:not(:disabled){background:#bbf7d0!important}
+ .co-add-button:disabled{opacity:.58!important}
+ .co-stock{margin:2px 0 6px;padding:8px 10px;border-radius:8px;background:#ecfdf5;color:#166534;font-size:14px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+ .co-stock[data-kind="error"]{background:#fff1f2;color:#991b1b;border:1px solid #fecdd3}
+ .co-stock[hidden]{display:none!important}
  .co-card-detail .co-cancel-button,.co-danger{background:#b91c1c!important;color:#fff!important}
  .co-card-detail .co-cancel-button{background:#fff1f2!important;color:#991b1b!important;border:1px solid #fecdd3!important}
  .co-muted{color:#53667e;font-size:14px;margin:8px 0}
@@ -209,7 +215,7 @@ function render(v){
   const kitchen=v.tab==='cocina',open=activos.includes(p.estado),lines=Array.isArray(p.lineas)?p.lineas:[];
   const pending=lines.some(l=>l.estado==='PENDIENTE'),prep=lines.some(l=>l.estado==='PREPARANDO');
   const buttons=kitchen?((pending?btn('Iniciar preparación','preparar',p.id_comanda):'')+(prep?btn('Marcar preparados como listos','listo',p.id_comanda):'')):open?
-   btn('+ Agregar productos','agregar',p.id_comanda)+(p.estado==='LISTO'?btn('Cobrar y confirmar venta','cobrar',p.id_comanda):'')+btn('Cancelar pedido','cancelar',p.id_comanda,'co-cancel-button'):
+   btn('+ Agregar productos','agregar',p.id_comanda,'co-add-button')+(p.estado==='LISTO'?btn('Cobrar y confirmar venta','cobrar',p.id_comanda):'')+btn('Cancelar pedido','cancelar',p.id_comanda,'co-cancel-button'):
    (p.id_venta?btn('Ver venta / comprobante','venta',p.id_comanda,'alt'):'');
   const expanded=v.expanded.has(v.tab+':'+p.id_comanda),detailId='coDetalle-'+p.id_comanda;
   const title=(tipos[p.tipo]||p.tipo)+' '+p.referencia;
@@ -224,7 +230,7 @@ function render(v){
  if(v.tab==='historial'&&v.rows.length>=v.historyLimit&&v.historyLimit<200)box.insertAdjacentHTML('beforeend',btn('Ver más','mas','','alt'));
  refreshLocks();
  if(v.error||!v.lastSuccess)v.root.querySelectorAll('[data-co="crear"],[data-co="agregar"],[data-co="preparar"],[data-co="listo"],[data-co="cancelar"],[data-co="cobrar"]').forEach(b=>b.disabled=true);
- setStatus(v);
+ setStatus(v);v.updateOrderAvailability?.();
 }
 function click(v,ev){
  const b=ev.target.closest('[data-co]');if(!b||b.disabled||!live(v))return;
@@ -284,33 +290,71 @@ function orderError(req,err){
 }
 function editOrder(v,p){
  const d=modal(v,p?'Agregar productos':'Nuevo pedido');if(!d)return;
- const form=d.querySelector('form');let items=[],matches=[],selected=null,searchCounter=0,delay;
+ const form=d.querySelector('form');let items=[],matches=[],selected=null,searchCounter=0,delay,checking=false;
  form.innerHTML=`<div class="co-scroll">${p?`<p>${e(tipos[p.tipo])} · ${e(p.referencia)}</p>`:'<div class="co-row"><label>Tipo<select name="tipo"><option value="MESA">Mesa</option><option value="RETIRO">Retiro</option><option value="DELIVERY">Delivery</option></select></label><label>Referencia<input name="referencia" placeholder="Ej.: 3 o Juan" maxlength="100" required></label></div>'}
  <label>Buscar producto<input name="buscar" autocomplete="off" placeholder="Escribí el nombre"></label><div class="co-results" aria-live="polite"></div><p class="co-muted" id="coSeleccionado">Seleccioná un producto.</p>
  <div class="co-row"><label>Cantidad<input name="cantidad" type="number" min="0.001" max="99999" step="0.001" value="1"></label><label>Indicaciones para cocina<input name="nota" maxlength="300" placeholder="Ej.: Sin cebolla"></label></div>
- <button type="button" class="vi-client-btn alt" id="coSumar">Agregar a la comanda</button><ul class="co-list"></ul></div><div class="co-footer"><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Enviar a cocina</button></div>`;
- const results=form.querySelector('.co-results'),list=form.querySelector('.co-list');
- function draw(){list.innerHTML=items.map((l,i)=>`<li class="co-line co-row" style="justify-content:space-between"><span>${e(l.cantidad)} × ${e(l.nombre)} ${e(l.nota)}</span><button type="button" class="vi-client-btn alt" data-remove="${i}">Quitar</button></li>`).join('');form.querySelector('#coEdTotal').textContent='Total estimado: '+dinero(items.reduce((s,l)=>s+Math.round(l.cantidad*l.precio*100)/100,0));}
+ <div class="co-stock" id="coStockDisponible" role="status" aria-live="polite" hidden></div>
+ <button type="button" class="vi-client-btn co-add-button" id="coSumar" disabled>Agregar a la comanda</button><ul class="co-list"></ul></div><div class="co-footer"><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Enviar a cocina</button></div>`;
+ const results=form.querySelector('.co-results'),list=form.querySelector('.co-list'),add=form.querySelector('#coSumar'),stockLabel=form.querySelector('#coStockDisponible');
+ const qtyFmt=n=>Number(n).toLocaleString('es-AR',{maximumFractionDigits:3});
+ const units=n=>Math.round(Number(n||0)*1000);
+ const totalUnits=(lines,id)=>(lines||[]).reduce((sum,l)=>String(l.id_producto)===String(id)?sum+units(l.cantidad):sum,0);
+ function availability(product){
+  // Las comandas abiertas comprometen unidades, no modifican el stock real.
+  const openOrders=v.rows.filter(o=>activos.includes(o.estado));
+  const ordered=openOrders.reduce((sum,o)=>sum+totalUnits(o.lineas,product.id_producto),0)+(p&&!openOrders.some(o=>o.id_comanda===p.id_comanda)?totalUnits(p.lineas,product.id_producto):0);
+  const stock=Number(product.stock??0),physical=Number.isFinite(stock)?Math.max(0,units(stock)):0;
+  const draft=totalUnits(items,product.id_producto),available=Math.max(0,physical-ordered-draft);
+  return {available:available/1000,ordered:ordered/1000,draft:draft/1000};
+ }
+ function quantityValid(n){return Number.isFinite(n)&&n>0&&n<=99999&&Math.abs(n*1000-Math.round(n*1000))<=1e-7;}
+ function updateAvailability(){
+  if(!d.open)return;
+  const n=Number(form.elements.cantidad.value);
+  add.textContent=checking?'Verificando stock…':'Agregar a la comanda';
+  if(!selected){add.disabled=true;stockLabel.hidden=true;return;}
+  const a=availability(selected),short=quantityValid(n)&&units(n)>units(a.available);
+  add.disabled=checking||!quantityValid(n)||short||a.available<=0||!(Number(selected.precio_venta)>0);
+  stockLabel.hidden=false;stockLabel.dataset.kind=short||a.available<=0?'error':'ok';
+  stockLabel.textContent=(short||a.available<=0?'Stock insuficiente. ':'')+'Disponible para agregar: '+qtyFmt(a.available)+' unidades.'+(short?' Solicitado: '+qtyFmt(n)+'.':'')+(a.ordered||a.draft?' Ya comprometidas en pedidos: '+qtyFmt(a.ordered+a.draft)+'.':'');
+ }
+ v.updateOrderAvailability=updateAvailability;d.addEventListener('close',()=>{if(v.updateOrderAvailability===updateAvailability)v.updateOrderAvailability=null;},{once:true});
+ function draw(){list.innerHTML=items.map((l,i)=>`<li class="co-line co-row" style="justify-content:space-between"><span>${e(l.cantidad)} × ${e(l.nombre)} ${e(l.nota)}</span><button type="button" class="vi-client-btn alt" data-remove="${i}">Quitar</button></li>`).join('');form.querySelector('#coEdTotal').textContent='Total estimado: '+dinero(items.reduce((s,l)=>s+Math.round(l.cantidad*l.precio*100)/100,0));updateAvailability();}
  async function search(){
   const seq=++searchCounter,term=form.elements.buscar.value.trim().replace(/[%_\\]/g,'');
   if(!term){results.textContent='Escribí para buscar.';return;}
   results.textContent='Buscando…';
-  try{const {data,error}=await v.ctx.client.from('productos').select('id_producto,nombre,precio_venta').eq('id_negocio',v.ctx.business).eq('estado','ACTIVO').ilike('nombre','%'+term+'%').order('nombre').limit(40);
+  try{const {data,error}=await v.ctx.client.from('productos').select('id_producto,nombre,precio_venta,stock').eq('id_negocio',v.ctx.business).eq('estado','ACTIVO').ilike('nombre','%'+term+'%').order('nombre').limit(40);
    if(!live(v)||!d.open||seq!==searchCounter)return;if(error)throw error;matches=data||[];
-   results.innerHTML=matches.map((l,i)=>`<button type="button" class="co-result" data-match="${i}">${e(l.nombre)} · ${e(dinero(l.precio_venta))}</button>`).join('')||'Sin coincidencias.';
+   results.innerHTML=matches.map((l,i)=>`<button type="button" class="co-result" data-match="${i}">${e(l.nombre)} · ${e(dinero(l.precio_venta))}<small style="display:block;margin-top:4px">Disponibles: ${e(qtyFmt(availability(l).available))}</small></button>`).join('')||'Sin coincidencias.';
   }catch(err){if(d.open&&seq===searchCounter)results.textContent=err.message||'No se pudo buscar.';}
  }
- form.elements.buscar.oninput=()=>{searchCounter++;selected=null;matches=[];results.replaceChildren();form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';clearTimeout(delay);delay=setTimeout(search,300);};
- results.onclick=ev=>{const b=ev.target.closest('[data-match]');if(!b)return;selected=matches[Number(b.dataset.match)];form.querySelector('#coSeleccionado').textContent=selected.nombre+' · '+dinero(selected.precio_venta);results.replaceChildren();};
- list.onclick=ev=>{const b=ev.target.closest('[data-remove]');if(b){items.splice(Number(b.dataset.remove),1);draw();}};
- form.querySelector('#coSumar').onclick=()=>{
-  const n=Number(form.elements.cantidad.value),note=form.elements.nota.value.trim();
-  if(!selected||!Number.isFinite(n)||n<=0||n>99999||Math.abs(n*1000-Math.round(n*1000))>1e-7||!(Number(selected.precio_venta)>0))return feedback(d,'Revisá el producto.','Seleccioná un producto con precio válido y una cantidad positiva.','warning');
+ form.elements.buscar.oninput=()=>{searchCounter++;selected=null;matches=[];results.replaceChildren();form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';feedback(d,'');updateAvailability();clearTimeout(delay);delay=setTimeout(search,300);};
+ form.elements.cantidad.oninput=()=>{feedback(d,'');updateAvailability();};
+ results.onclick=ev=>{const b=ev.target.closest('[data-match]');if(!b)return;selected=matches[Number(b.dataset.match)];form.querySelector('#coSeleccionado').textContent=selected.nombre+' · '+dinero(selected.precio_venta);results.replaceChildren();feedback(d,'');updateAvailability();};
+ list.onclick=ev=>{const b=ev.target.closest('[data-remove]');if(b){items.splice(Number(b.dataset.remove),1);feedback(d,'');draw();}};
+ add.onclick=async()=>{
+  if(checking||locked()||!live(v)||!d.open)return;
+  const n=Number(form.elements.cantidad.value),note=form.elements.nota.value.trim(),product=selected;
+  if(!product||!quantityValid(n)||!(Number(product.precio_venta)>0))return feedback(d,'Revisá el producto.','Seleccioná un producto con precio válido y una cantidad positiva.','warning');
+  if(units(n)>units(availability(product).available)){updateAvailability();return;}
   if(items.length>=100)return feedback(d,'Límite de renglones.','Máximo 100 por comanda.','warning');
-  feedback(d,'');items.push({id_producto:selected.id_producto,nombre:selected.nombre,precio:Number(selected.precio_venta),cantidad:n,nota:note});selected=null;
-  form.elements.buscar.value='';form.elements.cantidad.value='1';form.elements.nota.value='';form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';draw();
+  // Releer el stock en el momento de agregar, por compras/ventas desde otra pantalla.
+  checking=true;updateAvailability();
+  try{
+   const {data,error}=await v.ctx.client.from('productos').select('id_producto,nombre,precio_venta,stock').eq('id_negocio',v.ctx.business).eq('estado','ACTIVO').eq('id_producto',product.id_producto).maybeSingle();
+   if(!live(v)||!d.open||selected!==product)return;if(error)throw error;
+   if(!data||!(Number(data.precio_venta)>0)){selected=null;form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';return feedback(d,'Producto no disponible.','Volvé a buscarlo.','warning');}
+   selected=data;form.querySelector('#coSeleccionado').textContent=selected.nombre+' · '+dinero(selected.precio_venta);
+   if(Number(form.elements.cantidad.value)!==n||form.elements.nota.value.trim()!==note){return;}
+   if(units(n)>units(availability(selected).available)){updateAvailability();return;}
+   feedback(d,'');items.push({id_producto:selected.id_producto,nombre:selected.nombre,precio:Number(selected.precio_venta),cantidad:n,nota:note});selected=null;
+   form.elements.buscar.value='';form.elements.cantidad.value='1';form.elements.nota.value='';form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';draw();
+  }catch(err){if(live(v)&&d.open)feedback(d,'No se pudo verificar el stock.',err?.message||'Volvé a intentar.','warning');}
+  finally{checking=false;updateAvailability();}
  };
- form.onsubmit=ev=>{ev.preventDefault();if(locked()||!live(v))return;if(!items.length)return feedback(d,'Agregá productos.','Usá el botón Agregar a la comanda antes de enviarla.','warning');
+ form.onsubmit=ev=>{ev.preventDefault();if(locked()||checking||!live(v))return;if(!items.length)return feedback(d,'Agregá productos.','Usá el botón Agregar a la comanda antes de enviarla.','warning');
   const datos={lineas:items.map(({id_producto,cantidad,nota})=>({id_producto,cantidad,nota}))};
   if(!p){datos.tipo=form.elements.tipo.value;datos.referencia=form.elements.referencia.value.trim();if(!datos.referencia)return;}
   operate(p?'AGREGAR':'CREAR',p,datos,d);
