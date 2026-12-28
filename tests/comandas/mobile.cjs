@@ -27,13 +27,14 @@ window.vicoraBloquearEdicion=()=>false;
 window.venAdvertirCaja=async()=>true;
 window.preAbrirVentaVinculada=async(id)=>{window.saleOpened=id;};
 const readyOrder={id_comanda:'ready',numero:8,tipo:'MESA',referencia:'8',estado:'LISTO',revision:1,total:1000,creado:'2026-12-28T12:00:00Z',lineas:[{id_linea:'old',id_producto:'p1',nombre:'Producto de prueba',cantidad:10,precio:100,estado:'LISTO',nota:'Sin cebolla'}]};
-const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_comanda:'mesa-'+i,numero:i+10,referencia:String(i+10),lineas:Array.from({length:5},(_,j)=>({...readyOrder.lineas[0],id_linea:'item-'+i+'-'+j}))}))];
+const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_comanda:'mesa-'+i,numero:i+10,referencia:String(i+10),lineas:Array.from({length:5},(_,j)=>({...readyOrder.lineas[0],id_linea:'item-'+i+'-'+j,id_producto:'p-other'}))}))];
+window.mockStock=32;const product=()=>({id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100,stock:window.mockStock});
 let failedOnce=false;
 const fake={
  from(table){const q={};for(const key of ['select','eq','in','order','ilike','limit'])q[key]=()=>q;
- q.maybeSingle=async()=>({data:{habilitado:true},error:null});
+ q.maybeSingle=async()=>({data:table==='productos'?product():{habilitado:true},error:null});
  q.range=async()=>({data:orders,error:null});
- q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?[{id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100}]:[],error:null}).then(resolve,reject);
+ q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?[product()]:[],error:null}).then(resolve,reject);
  return q;},
  channel(){const c={on(){return c;},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c;}};return c;},
  removeChannel:async()=>{},
@@ -73,8 +74,14 @@ async function tap(rect){
  await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 }
 async function addLines(count){
- await evalPage(`(async()=>{const d=document.querySelector('dialog[open]'),f=d.querySelector('form');f.elements.referencia.value='1';const pause=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<${count};i++){f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));for(let tries=0;tries<40&&!f.querySelector('[data-match]');tries++)await pause(25);const match=f.querySelector('[data-match]');if(!match)throw Error('Missing product search result');match.click();f.elements.nota.value='Nota de cocina '+i;f.querySelector('#coSumar').click();}return f.querySelectorAll('.co-list li').length;})()`);
+ await evalPage(`(async()=>{const d=document.querySelector('dialog[open]'),f=d.querySelector('form');f.elements.referencia.value='1';const pause=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<${count};i++){f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));for(let tries=0;tries<40&&!f.querySelector('[data-match]');tries++)await pause(25);const match=f.querySelector('[data-match]');if(!match)throw Error('Missing product search result');match.click();f.elements.nota.value='Nota de cocina '+i;const previous=f.querySelectorAll('.co-list li').length;f.querySelector('#coSumar').click();for(let tries=0;tries<40&&f.querySelectorAll('.co-list li').length===previous;tries++)await pause(25);if(f.querySelectorAll('.co-list li').length!==previous+1)throw Error('Stock check did not add product');}return f.querySelectorAll('.co-list li').length;})()`);
 }
+async function selectProduct(){
+ await evalPage("(()=>{const f=document.querySelector('dialog[open] form');f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await until(()=>evalPage("!!document.querySelector('dialog[open] [data-match]')"),'product result');
+ await evalPage("document.querySelector('dialog[open] [data-match]').click()");
+}
+async function quantity(n){await evalPage("(()=>{const input=document.querySelector('dialog[open] [name=cantidad]');input.value="+n+";input.dispatchEvent(new Event('input',{bubbles:true}));})()");}
 (async()=>{
  await attach();await send('Page.enable');await size(360,620);
  await send('Page.navigate',{url:pathToFileURL(file).href});
@@ -88,10 +95,29 @@ async function addLines(count){
  await evalPage("document.querySelector('[data-co=actualizar]').click()");
  await sleep(350);
  assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),false,'expanded card persists on refresh');
+ assert.equal(await evalPage("getComputedStyle(document.querySelector('[data-co=agregar][data-id=ready]')).backgroundColor"),'rgb(220, 252, 231)');
+ await evalPage("document.querySelector('[data-co=agregar][data-id=ready]').click()");
+ await selectProduct();await quantity(23);
+ assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 22')"));
+ await evalPage("document.querySelector('dialog[open] [data-close]').click()");
+ await until(()=>evalPage("!document.querySelector('dialog[open]')"),'existing order dialog closed');
  await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
  assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),true);
  await evalPage("document.querySelector('[data-co=crear]').click()");
- await addLines(12);
+ await selectProduct();await quantity(80);
+ assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Stock insuficiente')&&document.querySelector('#coStockDisponible').textContent.includes('Solicitado: 80')"));
+ assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),0);
+ assert.equal(await evalPage("window.calls.length"),0);
+ // Producto válido al buscar, pero el stock cambia antes de agregar.
+ await quantity(15);await evalPage("window.mockStock=20;document.querySelector('#coSumar').click()");
+ await until(()=>evalPage("document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 10')&&document.querySelector('#coSumar').disabled"),'fresh stock recheck');
+ assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),0);
+ await evalPage("window.mockStock=32");
+ await quantity(1);await addLines(12);
+ await selectProduct();await quantity(11);
+ assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 10')"),'draft quantity counted');
+ await evalPage("(()=>{const f=document.querySelector('dialog[open] form');f.elements.buscar.value='';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));f.elements.cantidad.value='1';f.elements.cantidad.dispatchEvent(new Event('input',{bubbles:true}));})()");
+
  assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),12);
  let m=await layout();assertVisible(m,'360x620');assert(m.scrollHeight>m.clientHeight,'long list must scroll');
  const footerBottom=m.button.bottom;
@@ -131,5 +157,5 @@ async function addLines(count){
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'cancel dialog closed');
  await size(1200,800,false);await sleep(120);await evalPage("document.querySelector('[data-co=crear]').click()");
  await addLines(5);m=await layout();assertVisible(m,'desktop');assert(Math.abs((m.vw-m.dialog.width)/2-m.dialog.left)<3,'desktop dialog not centered');
- console.log('Comandas UI OK: compact multi-mesa cards, persistent expansion, mobile scrolling/fixed send/pay, visible stock error with name and quantities, cancel/dismiss in branded dialog, mock touch submits, centered desktop.');
+ console.log('Comandas UI OK: green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});

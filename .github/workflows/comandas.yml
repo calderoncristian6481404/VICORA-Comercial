@@ -5,6 +5,7 @@ on:
       - 'comandas.js'
       - 'index.html'
       - 'MIGRACIONES_COMERCIALES/vicora_comandas_20261228.sql'
+      - 'MIGRACIONES_COMERCIALES/vicora_comandas_stock_anticipado_20261228*.sql'
       - 'tests/comandas/**'
       - '.github/workflows/comandas.yml'
   workflow_dispatch:
@@ -34,6 +35,11 @@ jobs:
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < tests/comandas/fixture.sql
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < MIGRACIONES_COMERCIALES/vicora_comandas_20261228.sql
           docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < tests/comandas/test.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < MIGRACIONES_COMERCIALES/vicora_comandas_stock_anticipado_20261228.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < tests/comandas/stock_early.sql
+          bash tests/comandas/stock_concurrent.sh
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < MIGRACIONES_COMERCIALES/vicora_comandas_stock_anticipado_20261228_rollback.sql
+          docker exec -i "$PG_CONTAINER" psql -X -U postgres -v ON_ERROR_STOP=1 < tests/comandas/stock_rollback.sql
   mobile-ui:
     runs-on: ubuntu-latest
     timeout-minutes: 5
