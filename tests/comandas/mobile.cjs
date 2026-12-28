@@ -26,16 +26,18 @@ window.seleccionar=()=>{};
 window.vicoraBloquearEdicion=()=>false;
 window.venAdvertirCaja=async()=>true;
 window.preAbrirVentaVinculada=async(id)=>{window.saleOpened=id;};
-const readyOrder={id_comanda:'ready',numero:8,tipo:'MESA',referencia:'8',estado:'LISTO',revision:1,total:100,creado:'2026-12-28T12:00:00Z',lineas:[{id_linea:'old',nombre:'Producto de prueba',cantidad:1,precio:100,estado:'LISTO',nota:''}]};
+const readyOrder={id_comanda:'ready',numero:8,tipo:'MESA',referencia:'8',estado:'LISTO',revision:1,total:1000,creado:'2026-12-28T12:00:00Z',lineas:[{id_linea:'old',id_producto:'p1',nombre:'Producto de prueba',cantidad:10,precio:100,estado:'LISTO',nota:'Sin cebolla'}]};
+const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_comanda:'mesa-'+i,numero:i+10,referencia:String(i+10),lineas:Array.from({length:5},(_,j)=>({...readyOrder.lineas[0],id_linea:'item-'+i+'-'+j}))}))];
+let failedOnce=false;
 const fake={
  from(table){const q={};for(const key of ['select','eq','in','order','ilike','limit'])q[key]=()=>q;
  q.maybeSingle=async()=>({data:{habilitado:true},error:null});
- q.range=async()=>({data:[readyOrder],error:null});
+ q.range=async()=>({data:orders,error:null});
  q.then=(resolve,reject)=>Promise.resolve({data:table==='productos'?[{id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100}]:[],error:null}).then(resolve,reject);
  return q;},
  channel(){const c={on(){return c;},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c;}};return c;},
  removeChannel:async()=>{},
- rpc:async(name,req)=>{calls.push({name,req});return {data:{ok:true,id_venta:req.p_accion==='COBRAR'?'VENTA-SIMULADA':null},error:null};}
+ rpc:async(name,req)=>{calls.push({name,req});if(req.p_accion==='COBRAR'&&!failedOnce){failedOnce=true;return {data:null,error:{code:'P0001',message:'Stock insuficiente para p1. Disponible: 3.000'}};}return {data:{ok:true,id_venta:req.p_accion==='COBRAR'?'VENTA-SIMULADA':null},error:null};}
 };
 </script><script>${app}</script>
 <script>window.ready=vicoraComandasInstalar({db:fake,role:'ADMINISTRADOR',business:'TEST',user:'test-user'}).then(()=>vicoraMostrarComandas(document.getElementById('vicoraComandasMenu')));</script></body></html>`;
@@ -77,6 +79,17 @@ async function addLines(count){
  await attach();await send('Page.enable');await size(360,620);
  await send('Page.navigate',{url:pathToFileURL(file).href});
  await until(()=>evalPage("!!document.querySelector('[data-co=crear]')&&!document.querySelector('[data-co=crear]').disabled"),'module ready');
+ assert.equal(await evalPage("document.querySelectorAll('.co-card.co-compact').length"),8);
+ assert.equal(await evalPage("document.querySelectorAll('.co-card-detail:not([hidden])').length"),0);
+ assert(await evalPage("Array.from(document.querySelectorAll('.co-card')).every(x=>x.getBoundingClientRect().height<125)"),'collapsed mesas must fit within compact cards');
+ await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
+ assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),false);
+ assert.equal(await evalPage("document.querySelectorAll('.co-card-detail:not([hidden])').length"),1);
+ await evalPage("document.querySelector('[data-co=actualizar]').click()");
+ await sleep(350);
+ assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),false,'expanded card persists on refresh');
+ await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
+ assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),true);
  await evalPage("document.querySelector('[data-co=crear]').click()");
  await addLines(12);
  assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),12);
@@ -89,13 +102,34 @@ async function addLines(count){
  await until(()=>evalPage("window.calls.length===1"),'touch submits order');
  let call=await evalPage("window.calls[0]");assert.equal(call.req.p_accion,'CREAR');assert.equal(call.req.p_datos.lineas.length,12);
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'order dialog closed');
- await evalPage("document.querySelector('[data-co=cobrar]').click()");
+ await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
+ assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),false);
+ await evalPage("document.querySelector('[data-co=cobrar][data-id=ready]').click()");
  m=await layout();assertVisible(m,'charge mobile');
  await size(360,390);await sleep(120);m=await layout();assertVisible(m,'charge small viewport');
  await tap(m.button);
- await until(()=>evalPage("window.calls.length===2&&window.saleOpened==='VENTA-SIMULADA'"),'touch submits mock payment');
- call=await evalPage("window.calls[1]");assert.equal(call.req.p_accion,'COBRAR');
+ await until(()=>evalPage("window.calls.length===2&&document.querySelector('dialog[open] .co-feedback:not([hidden])')?.textContent.includes('Stock insuficiente')&&!document.querySelector('dialog[open] [type=submit]').disabled"),'visible stock error');
+ const error=await evalPage("document.querySelector('dialog[open] .co-feedback').textContent");
+ assert(error.includes('Producto de prueba')&&error.includes('Solicitado: 10')&&error.includes('Disponible: 3')&&error.includes('No se registró la venta'));
+ assert.equal(await evalPage("Boolean(window.saleOpened)"),false);
+ m=await layout();assertVisible(m,'stock error small viewport');
+ await tap(m.button);
+ await until(()=>evalPage("window.calls.length===3&&window.saleOpened==='VENTA-SIMULADA'"),'touch submits next mock payment');
+ call=await evalPage("window.calls[2]");assert.equal(call.req.p_accion,'COBRAR');
+ await until(()=>evalPage("!document.querySelector('dialog[open]')"),'payment dialog closed');
+ await size(390,720);await sleep(120);
+ await evalPage("document.querySelector('[data-co=cancelar][data-id=ready]').click()");
+ m=await layout();assertVisible(m,'VICORA cancellation dialog');assert(m.dialog.height<400,'confirmation should be compact');
+ assert(await evalPage("document.querySelector('dialog[open]').classList.contains('co-confirm')"));
+ await evalPage("document.querySelector('dialog[open] [data-back]').click()");
+ await until(()=>evalPage("!document.querySelector('dialog[open]')"),'cancel dismissed');
+ assert.equal(await evalPage("window.calls.length"),3);
+ await evalPage("document.querySelector('[data-co=cancelar][data-id=ready]').click()");
+ m=await layout();assertVisible(m,'cancel confirm mobile');await tap(m.button);
+ await until(()=>evalPage("window.calls.length===4"),'cancel RPC');
+ assert.equal(await evalPage("window.calls[3].req.p_accion"),'CANCELAR');
+ await until(()=>evalPage("!document.querySelector('dialog[open]')"),'cancel dialog closed');
  await size(1200,800,false);await sleep(120);await evalPage("document.querySelector('[data-co=crear]').click()");
  await addLines(5);m=await layout();assertVisible(m,'desktop');assert(Math.abs((m.vw-m.dialog.width)/2-m.dialog.left)<3,'desktop dialog not centered');
- console.log('Comandas UI OK: mobile 360x620 / 360x390 / 390x720, scrolling, fixed send/pay, touch submits mock RPC, centered desktop.');
+ console.log('Comandas UI OK: compact multi-mesa cards, persistent expansion, mobile scrolling/fixed send/pay, visible stock error with name and quantities, cancel/dismiss in branded dialog, mock touch submits, centered desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});
