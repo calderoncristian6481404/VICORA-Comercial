@@ -31,7 +31,9 @@ const orders=[readyOrder,...Array.from({length:7},(_,i)=>({...readyOrder,id_coma
 window.boardFixture=false;
 const kitchenOrder=(id,n,state)=>({...readyOrder,id_comanda:id,numero:n,referencia:String(n),estado:state,lineas:[{...readyOrder.lineas[0],id_linea:'line-'+id,nombre:'Pedido de cocina '+n,estado:state}]});
 const boardOrders=[kitchenOrder('k-p1',1,'PENDIENTE'),kitchenOrder('k-b1',2,'PREPARANDO'),kitchenOrder('k-l1',3,'LISTO'),kitchenOrder('k-p2',4,'PENDIENTE'),kitchenOrder('k-b2',5,'PREPARANDO')];
-function boardTransition(id,state){const o=boardOrders.find(x=>x.id_comanda===id);if(!o)return;o.estado=state;o.revision++;o.lineas.forEach(l=>l.estado=state);}
+const directLine={...readyOrder.lineas[0],id_linea:'direct-only',nombre:'Bebida directa',estado:'LISTO',destino:'DIRECTA'};
+boardOrders[0].lineas.push({...directLine,id_linea:'mixed-direct'});boardOrders.push({...readyOrder,id_comanda:'direct',numero:6,referencia:'6',lineas:[directLine]});
+function boardTransition(id,state){const o=boardOrders.find(x=>x.id_comanda===id);if(!o)return;o.estado=state;o.revision++;o.lineas.forEach(l=>{if(l.destino!=='DIRECTA')l.estado=state;});}
 window.boardRemote=(id,state)=>{boardTransition(id,state);window.boardRealtime?.();};
 window.mockStock=32;const product=()=>({id_producto:'p1',nombre:'Producto de prueba con nombre largo',precio_venta:100,stock:window.mockStock});
 window.manyProducts=false;
@@ -89,7 +91,7 @@ async function tap(rect){
  await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 }
 async function addLines(count){
- await evalPage(`(async()=>{const d=document.querySelector('dialog[open]'),f=d.querySelector('form');f.elements.referencia.value='1';const pause=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<${count};i++){f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));for(let tries=0;tries<40&&!f.querySelector('[data-match]');tries++)await pause(25);const match=f.querySelector('[data-match]');if(!match)throw Error('Missing product search result');match.click();f.elements.nota.value='Nota de cocina '+i;const previous=f.querySelectorAll('.co-list li').length;f.querySelector('#coSumar').click();for(let tries=0;tries<40&&f.querySelectorAll('.co-list li').length===previous;tries++)await pause(25);if(f.querySelectorAll('.co-list li').length!==previous+1)throw Error('Stock check did not add product');}return f.querySelectorAll('.co-list li').length;})()`);
+ await evalPage(`(async()=>{const d=document.querySelector('dialog[open]'),f=d.querySelector('form');f.elements.referencia.value='1';const pause=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<${count};i++){f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));for(let tries=0;tries<40&&!f.querySelector('[data-match]');tries++)await pause(25);const match=f.querySelector('[data-match]');if(!match)throw Error('Missing product search result');match.click();f.elements.nota.value='Nota de cocina '+i;const previous=f.querySelectorAll('.co-list li').length;f.querySelector(i%2===0?'#coDirecta':'#coSumar').click();for(let tries=0;tries<40&&f.querySelectorAll('.co-list li').length===previous;tries++)await pause(25);if(f.querySelectorAll('.co-list li').length!==previous+1)throw Error('Stock check did not add product');}return f.querySelectorAll('.co-list li').length;})()`);
 }
 async function selectProduct(){
  await evalPage("(()=>{const f=document.querySelector('dialog[open] form');f.elements.buscar.value='Producto';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));})()");
@@ -129,7 +131,7 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  assert.equal(await evalPage("getComputedStyle(document.querySelector('[data-co=agregar][data-id=ready]')).backgroundColor"),'rgb(220, 252, 231)');
  await evalPage("document.querySelector('[data-co=agregar][data-id=ready]').click()");
  await selectProduct();await quantity(23);
- assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 22')"));
+ assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coDirecta').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 22')"));
  await evalPage("document.querySelector('dialog[open] [data-close]').click()");
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'existing order dialog closed');
  await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
@@ -137,20 +139,22 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  await evalPage("document.querySelector('[data-co=crear]').click()");
  await assertManyResults('360px mobile');
  await selectProduct();await quantity(80);
- assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Stock insuficiente')&&document.querySelector('#coStockDisponible').textContent.includes('Solicitado: 80')"));
+ assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coDirecta').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Stock insuficiente')&&document.querySelector('#coStockDisponible').textContent.includes('Solicitado: 80')"));
  assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),0);
  assert.equal(await evalPage("window.calls.length"),0);
  // Producto válido al buscar, pero el stock cambia antes de agregar.
- await quantity(15);await evalPage("window.mockStock=20;document.querySelector('#coSumar').click()");
+ await quantity(15);await evalPage("window.mockStock=20;document.querySelector('#coDirecta').click()");
  await until(()=>evalPage("document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 10')&&document.querySelector('#coSumar').disabled"),'fresh stock recheck');
  assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),0);
  await evalPage("window.mockStock=32");
  await quantity(1);await addLines(12);
  await selectProduct();await quantity(11);
- assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 10')"),'draft quantity counted');
+ assert(await evalPage("document.querySelector('#coSumar').disabled&&document.querySelector('#coDirecta').disabled&&document.querySelector('#coStockDisponible').textContent.includes('Disponible para agregar: 10')"),'draft quantity counted');
  await evalPage("(()=>{const f=document.querySelector('dialog[open] form');f.elements.buscar.value='';f.elements.buscar.dispatchEvent(new Event('input',{bubbles:true}));f.elements.cantidad.value='1';f.elements.cantidad.dispatchEvent(new Event('input',{bubbles:true}));})()");
 
  assert.equal(await evalPage("document.querySelectorAll('.co-list li').length"),12);
+ assert.equal(await evalPage("Array.from(document.querySelectorAll('.co-list li')).filter(l=>l.textContent.includes('Entrega directa')).length"),6);
+ assert.equal(await evalPage("Array.from(document.querySelectorAll('.co-list li')).filter(l=>l.textContent.includes('Enviar a cocina')).length"),6);
  let m=await layout();assertVisible(m,'360x620');assert(m.scrollHeight>m.clientHeight,'long list must scroll');
  const footerBottom=m.button.bottom;
  await evalPage("document.querySelector('.co-scroll').scrollTop=document.querySelector('.co-scroll').scrollHeight");
@@ -158,7 +162,7 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  await size(360,390);await sleep(120);m=await layout();assertVisible(m,'keyboard-sized viewport');
  await size(390,720);await sleep(120);m=await layout();assertVisible(m,'390x720');await tap(m.button);
  await until(()=>evalPage("window.calls.length===1"),'touch submits order');
- let call=await evalPage("window.calls[0]");assert.equal(call.req.p_accion,'CREAR');assert.equal(call.req.p_datos.lineas.length,12);
+ let call=await evalPage("window.calls[0]");assert.equal(call.req.p_accion,'CREAR_DESTINOS');assert.equal(call.req.p_datos.lineas.length,12);assert.deepEqual(call.req.p_datos.lineas.map(l=>l.destino),Array.from({length:12},(_,i)=>i%2===0?'DIRECTA':'COCINA'));
  await until(()=>evalPage("!document.querySelector('dialog[open]')"),'order dialog closed');
  await evalPage("document.querySelector('[data-co=detalle][data-id=ready]').click()");
  assert.equal(await evalPage("document.getElementById('coDetalle-ready').hidden"),false);
@@ -255,6 +259,7 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  const cardTop=async id=>evalPage("document.querySelector('[data-co=detalle][data-id="+JSON.stringify(id)+"]').closest('.co-card').getBoundingClientRect().top");
  const before=await cardTop('k-b2'),pBefore=await cardTop('k-p2');
  await evalPage("document.querySelector('[data-co=detalle][data-id=k-p1]').click()");
+ assert(await evalPage("!document.querySelector('[data-co=detalle][data-id=direct]')&&!document.querySelector('#coDetalle-k-p1').textContent.includes('Bebida directa')&&document.querySelector('#coDetalle-k-p1').textContent.includes('Pedido de cocina')"),'direct lines hidden in desktop kitchen');
  assert(await cardTop('k-p2')>pBefore+20,'expanded card pushes only its own column');
  assert(Math.abs(await cardTop('k-b2')-before)<2,'other column stays compact with no blank gap');
  await evalPage("document.querySelector('[data-co=preparar][data-id=k-p1]').click()");
@@ -270,9 +275,17 @@ async function quantity(n){await evalPage("(()=>{const input=document.querySelec
  await until(()=>evalPage("document.querySelectorAll('.co-board-column').length===0&&document.querySelectorAll('#coCards>.co-card').length===5"),'portrait tablet compact list');
  await size(390,720,true);await sleep(120);
  assert(await evalPage("document.querySelectorAll('#coCards>.co-card').length===5&&document.querySelector('#coDetalle-k-p1').hidden===false"),'phone remains compact with expansion preserved');
+ assert(await evalPage("!document.querySelector('[data-co=detalle][data-id=direct]')&&!document.querySelector('#coDetalle-k-p1').textContent.includes('Bebida directa')"),'direct lines hidden in phone kitchen');
  await size(1600,900,false);await sleep(200);
  await until(()=>evalPage("document.querySelectorAll('.co-board-column').length===3&&document.querySelectorAll('.co-card').length===5"),'desktop board restored after resize');
  await evalPage("document.querySelector('[data-co=pedidos]').click()");
- await until(()=>evalPage("document.querySelectorAll('#coCards>.co-card').length===5&&!document.querySelector('.co-board-column')"),'Pedidos unchanged on desktop');
+ await until(()=>evalPage("document.querySelectorAll('#coCards>.co-card').length===6&&!document.querySelector('.co-board-column')"),'Pedidos shows all six including direct-only');
+ await evalPage("document.querySelector('[data-co=detalle][data-id=direct]').click();document.querySelector('[data-co=detalle][data-id=k-p1]').click()");
+ assert(await evalPage("document.querySelector('#coDetalle-direct').textContent.includes('Bebida directa')&&document.querySelector('#coDetalle-direct [data-co=cobrar]')&&document.querySelector('#coDetalle-k-p1').textContent.includes('Entrega directa')"),'direct-only chargeable and mixed lines in Pedidos');
+ await evalPage("window.mockStock=200;document.querySelector('[data-co=agregar][data-id=direct]').click()");await selectProduct();await quantity(1);await evalPage("document.querySelector('#coDirecta').click()");
+ await until(()=>evalPage("document.querySelector('.co-list li')?.textContent.includes('Entrega directa')"),'direct item added to existing order');
+ await evalPage("document.querySelector('dialog[open] form').requestSubmit()");
+ await until(()=>evalPage("window.calls.at(-1).req.p_accion==='AGREGAR_DESTINOS'"),'existing order routing');
+ assert.equal(await evalPage("window.calls.at(-1).req.p_datos.lineas[0].destino"),'DIRECTA');
  console.log('Comandas UI OK: independent kitchen columns, live state moves, desktop/tablet/phone layout and preserved expansion, native desktop unit arrows and manual decimals, discounts in pesos and %, validation and fixed net total, dated 20-row history, branded enable/disable, 8 search results, wrapped text and no overlap at mobile/desktop, green add buttons, 80 blocked before adding, existing/open/draft units deducted from availability, fresh stock recheck, compact cards, mobile scrolling and fixed send/pay, final stock error, branded cancel and desktop.');
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>{try{ws?.close();proc.kill();}catch{}});
