@@ -12,6 +12,7 @@ const coTZ='America/Argentina/Buenos_Aires',historyPageSize=20;
 const dayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:coTZ,year:'numeric',month:'2-digit',day:'2-digit'});
 function localDay(date=new Date()){const p=Object.fromEntries(dayFormatter.formatToParts(date).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;}
 function dayRange(day){const start=new Date(day+'T00:00:00-03:00'),end=new Date(start.getTime()+86400000);return [start.toISOString(),end.toISOString()];}
+const kitchenLine=l=>l.destino!=='DIRECTA';
 const isCharge=action=>action==='COBRAR'||action==='COBRAR_DESCUENTO';
 const btn = (label,action,id='',cl='') => `<button type="button" class="vi-client-btn ${cl}" data-co="${action}" data-id="${e(id)}">${e(label)}</button>`;
 let ctx=null, view=null, cfg=false, disponible=false, busy=false, pendiente=null, configRoot=null;
@@ -79,6 +80,9 @@ function css(){
  #contenidoPrincipal #coModulo button.co-add-button{background:#dcfce7!important;color:#166534!important;border:1px solid #86efac!important}
  #contenidoPrincipal #coModulo button.co-add-button:hover:not(:disabled){background:#bbf7d0!important}
  #contenidoPrincipal #coModulo button.co-add-button:disabled{opacity:.58!important}
+ .co-destination-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .co-destination-buttons button{min-height:44px;white-space:normal;padding:10px 8px}
+ .co-line-destination{display:block;font-size:12px;font-weight:600;color:#53667e;margin-top:4px}
  .co-stock{margin:2px 0 6px;padding:8px 10px;border-radius:8px;background:#ecfdf5;color:#166534;font-size:14px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
  .co-stock[data-kind="error"]{background:#fff1f2;color:#991b1b;border:1px solid #fecdd3}
  .co-stock[hidden]{display:none!important}
@@ -253,7 +257,7 @@ async function refresh(v){
   }
   if(!current())return;
   if(tab==='cocina'){
-   const known=new Set(rows.flatMap(p=>p.lineas.filter(l=>l.estado==='PENDIENTE').map(l=>l.id_linea)));
+   const known=new Set(rows.flatMap(p=>p.lineas.filter(l=>kitchenLine(l)&&l.estado==='PENDIENTE').map(l=>l.id_linea)));
    if(v.known&&v.sound&&[...known].some(id=>!v.known.has(id)))beep();
    v.known=known;
   }
@@ -271,8 +275,9 @@ function render(v){
   const input=$id('coHistoryDate');if(input.value!==v.historyDate)input.value=v.historyDate;input.max=localDay();
  }else tools.innerHTML=v.tab==='pedidos'?btn('+ Nuevo pedido','crear'):btn(v.sound?'Silenciar aviso':'Activar aviso sonoro','sonido','','alt');
  const box=$id('coCards'),board=v.tab==='cocina'&&v.boardWide;box.className='co-grid'+(v.tab==='cocina'?' co-kitchen':'')+(board?' co-kitchen-board':'');
+ const visibleRows=v.tab==='cocina'?v.rows.filter(p=>p.lineas.some(kitchenLine)):v.rows;
  const renderCard=p=>{
-  const kitchen=v.tab==='cocina',open=activos.includes(p.estado),lines=Array.isArray(p.lineas)?p.lineas:[];
+  const kitchen=v.tab==='cocina',open=activos.includes(p.estado),lines=Array.isArray(p.lineas)?p.lineas.filter(l=>!kitchen||kitchenLine(l)):[];
   const pending=lines.some(l=>l.estado==='PENDIENTE'),prep=lines.some(l=>l.estado==='PREPARANDO');
   const buttons=kitchen?((pending?btn('Iniciar preparación','preparar',p.id_comanda):'')+(prep?btn('Marcar preparados como listos','listo',p.id_comanda):'')):open?
    btn('+ Agregar productos','agregar',p.id_comanda,'co-add-button')+(p.estado==='LISTO'?btn('Cobrar y confirmar venta','cobrar',p.id_comanda):'')+btn('Cancelar pedido','cancelar',p.id_comanda,'co-cancel-button'):
@@ -287,16 +292,16 @@ function render(v){
    <span class="co-summary-main"><span class="co-summary-title">${e(title)}</span><span class="co-summary-meta">#${e(p.numero)} · ${e(hora)} · ${lines.length} ${lines.length===1?'ítem':'ítems'}${kitchen?'':amountCaption+e(dinero(amount))}</span></span>
    <span class="co-summary-side"><span class="co-label co-${e(p.estado)}">${e(estados[p.estado]||p.estado)}</span><span class="co-expand-action"><span data-co-expand-text>${expanded?'Ocultar':'Ver pedido'}</span><span class="co-chevron" aria-hidden="true">⌄</span></span></span>
   </button><div class="co-card-detail" id="${e(detailId)}"${expanded?'':' hidden'}>
-  <ul>${lines.map(l=>`<li class="co-line"><div class="co-row" style="justify-content:space-between"><strong>${e(l.cantidad)} × ${e(l.nombre)}</strong><span class="co-label co-${e(l.estado)}">${e(estados[l.estado]||l.estado)}</span></div>${l.nota?`<span class="co-note">${e(l.nota)}</span>`:''}${kitchen?'':`<small>${e(dinero(l.cantidad*l.precio))}</small>`}</li>`).join('')}</ul>
+  <ul>${lines.map(l=>`<li class="co-line"><div class="co-row" style="justify-content:space-between"><strong>${e(l.cantidad)} × ${e(l.nombre)}</strong><span class="co-label co-${e(l.estado)}">${e(estados[l.estado]||l.estado)}</span></div>${!kitchen&&l.destino==='DIRECTA'?'<small class="co-line-destination">Entrega directa</small>':''}${l.nota?`<span class="co-note">${e(l.nota)}</span>`:''}${kitchen?'':`<small>${e(dinero(l.cantidad*l.precio))}</small>`}</li>`).join('')}</ul>
   ${kitchen?'':`${discount>0?`<p class="co-muted">Subtotal ${e(dinero(venta.subtotal))} · Descuento −${e(dinero(discount))}</p>`:''}<p class="co-total">${historic&&p.estado==='COBRADA'&&!venta?'Subtotal del pedido':'Total'} ${e(dinero(amount))}</p>`}<div class="co-actions">${buttons}</div></div></article>`;
  };
  if(board){
   const headings={PENDIENTE:'Pendientes',PREPARANDO:'Preparando',LISTO:'Listos'};
   box.innerHTML=activos.map(state=>{
-   const orders=v.rows.filter(p=>p.estado===state);
+   const orders=visibleRows.filter(p=>p.estado===state);
    return `<section class="co-board-column" data-state="${state}" aria-labelledby="coBoard-${state}"><header class="co-board-head"><h3 id="coBoard-${state}">${headings[state]}</h3><span class="co-label co-${state} co-board-count" aria-label="${orders.length} pedidos">${orders.length}</span></header>${orders.map(renderCard).join('')||'<p class="co-board-empty">Sin pedidos</p>'}</section>`;
   }).join('');
- }else box.innerHTML=v.rows.map(renderCard).join('')||'<div class="co-panel">'+(v.tab==='historial'?'No hay comandas cerradas para esta fecha.':'No hay comandas para mostrar.')+'</div>';
+ }else box.innerHTML=visibleRows.map(renderCard).join('')||'<div class="co-panel">'+(v.tab==='historial'?'No hay comandas cerradas para esta fecha.':'No hay comandas para mostrar.')+'</div>';
  const pages=$id('coHistoryPages');pages.innerHTML=v.tab==='historial'?`<div class="co-history-pages"><button class="vi-client-btn alt" type="button" data-co="anterior" ${v.historyPage===0?'disabled':''}>Anterior</button><span>Página ${v.historyPage+1}</span><button class="vi-client-btn alt" type="button" data-co="siguiente" ${v.historyHasNext?'':'disabled'}>Siguiente</button></div>`:'';
 
  refreshLocks();
@@ -370,13 +375,13 @@ function editOrder(v,p){
  const form=d.querySelector('form');let items=[],matches=[],selected=null,searchCounter=0,delay,checking=false;
  form.innerHTML=`<div class="co-scroll">${p?`<p>${e(tipos[p.tipo])} · ${e(p.referencia)}</p>`:'<div class="co-row"><label>Tipo<select name="tipo"><option value="MESA">Mesa</option><option value="RETIRO">Retiro</option><option value="DELIVERY">Delivery</option></select></label><label>Referencia<input name="referencia" placeholder="Ej.: 3 o Juan" maxlength="100" required></label></div>'}
  <label>Buscar producto<input name="buscar" autocomplete="off" placeholder="Escribí el nombre"></label><div class="co-results" aria-live="polite"></div><p class="co-muted" id="coSeleccionado">Seleccioná un producto.</p>
- <div class="co-row"><label>Cantidad<input name="cantidad" type="number" min="0" max="99999" step="1" value="1" inputmode="decimal"></label><label>Indicaciones para cocina<input name="nota" maxlength="300" placeholder="Ej.: Sin cebolla"></label></div>
+ <div class="co-row"><label>Cantidad<input name="cantidad" type="number" min="0" max="99999" step="1" value="1" inputmode="decimal"></label><label>Indicaciones (opcional)<input name="nota" maxlength="300" placeholder="Ej.: Sin cebolla"></label></div>
  <div class="co-stock" id="coStockDisponible" role="status" aria-live="polite" hidden></div>
- <button type="button" class="vi-client-btn co-add-button" id="coSumar" disabled>Agregar a la comanda</button><ul class="co-list"></ul></div><div class="co-footer"><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Enviar a cocina</button></div>`;
+ <div class="co-destination-buttons"><button type="button" class="vi-client-btn co-add-button" id="coDirecta" disabled>Entrega directa</button><button type="button" class="vi-client-btn" id="coSumar" disabled>Enviar a cocina</button></div><ul class="co-list"></ul></div><div class="co-footer"><p id="coEdTotal"></p><button class="vi-client-btn" type="submit">Guardar pedido</button></div>`;
  // Las flechas avanzan de a una unidad. Las fracciones manuales se validan al agregar;
  // el campo de cantidad no forma parte de la comanda hasta que se agrega el renglón.
  form.noValidate=true;
- const results=form.querySelector('.co-results'),list=form.querySelector('.co-list'),add=form.querySelector('#coSumar'),stockLabel=form.querySelector('#coStockDisponible');
+ const results=form.querySelector('.co-results'),list=form.querySelector('.co-list'),add=form.querySelector('#coSumar'),direct=form.querySelector('#coDirecta'),stockLabel=form.querySelector('#coStockDisponible');
  const qtyFmt=n=>Number(n).toLocaleString('es-AR',{maximumFractionDigits:3});
  const units=n=>Math.round(Number(n||0)*1000);
  const totalUnits=(lines,id)=>(lines||[]).reduce((sum,l)=>String(l.id_producto)===String(id)?sum+units(l.cantidad):sum,0);
@@ -392,15 +397,15 @@ function editOrder(v,p){
  function updateAvailability(){
   if(!d.open)return;
   const n=Number(form.elements.cantidad.value);
-  add.textContent=checking?'Verificando stock…':'Agregar a la comanda';
-  if(!selected){add.disabled=true;stockLabel.hidden=true;return;}
+  add.textContent=checking?'Verificando…':'Enviar a cocina';direct.textContent=checking?'Verificando…':'Entrega directa';
+  if(!selected){add.disabled=direct.disabled=true;stockLabel.hidden=true;return;}
   const a=availability(selected),short=quantityValid(n)&&units(n)>units(a.available);
-  add.disabled=checking||!quantityValid(n)||short||a.available<=0||!(Number(selected.precio_venta)>0);
+  add.disabled=direct.disabled=checking||locked()||!quantityValid(n)||short||a.available<=0||!(Number(selected.precio_venta)>0);
   stockLabel.hidden=false;stockLabel.dataset.kind=short||a.available<=0?'error':'ok';
   stockLabel.textContent=(short||a.available<=0?'Stock insuficiente. ':'')+'Disponible para agregar: '+qtyFmt(a.available)+' unidades.'+(short?' Solicitado: '+qtyFmt(n)+'.':'')+(a.ordered||a.draft?' Ya comprometidas en pedidos: '+qtyFmt(a.ordered+a.draft)+'.':'');
  }
  v.updateOrderAvailability=updateAvailability;d.addEventListener('close',()=>{if(v.updateOrderAvailability===updateAvailability)v.updateOrderAvailability=null;},{once:true});
- function draw(){list.innerHTML=items.map((l,i)=>`<li class="co-line co-row" style="justify-content:space-between"><span>${e(l.cantidad)} × ${e(l.nombre)} ${e(l.nota)}</span><button type="button" class="vi-client-btn alt" data-remove="${i}">Quitar</button></li>`).join('');form.querySelector('#coEdTotal').textContent='Total estimado: '+dinero(items.reduce((s,l)=>s+Math.round(l.cantidad*l.precio*100)/100,0));updateAvailability();}
+ function draw(){list.innerHTML=items.map((l,i)=>`<li class="co-line co-row" style="justify-content:space-between"><span>${e(l.cantidad)} × ${e(l.nombre)} ${e(l.nota)}<small class="co-line-destination">${l.destino==='DIRECTA'?'Entrega directa · Listo':'Enviar a cocina'}</small></span><button type="button" class="vi-client-btn alt" data-remove="${i}">Quitar</button></li>`).join('');form.querySelector('#coEdTotal').textContent='Total estimado: '+dinero(items.reduce((s,l)=>s+Math.round(l.cantidad*l.precio*100)/100,0));updateAvailability();}
  async function search(){
   const seq=++searchCounter,term=form.elements.buscar.value.trim().replace(/[%_\\]/g,'');
   if(!term){results.textContent='Escribí para buscar.';return;}
@@ -414,7 +419,7 @@ function editOrder(v,p){
  form.elements.cantidad.oninput=()=>{feedback(d,'');updateAvailability();};
  results.onclick=ev=>{const b=ev.target.closest('[data-match]');if(!b)return;selected=matches[Number(b.dataset.match)];form.querySelector('#coSeleccionado').textContent=selected.nombre+' · '+dinero(selected.precio_venta);results.replaceChildren();feedback(d,'');updateAvailability();};
  list.onclick=ev=>{const b=ev.target.closest('[data-remove]');if(b){items.splice(Number(b.dataset.remove),1);feedback(d,'');draw();}};
- add.onclick=async()=>{
+ async function addItem(destino){
   if(checking||locked()||!live(v)||!d.open)return;
   const n=Number(form.elements.cantidad.value),note=form.elements.nota.value.trim(),product=selected;
   if(!product||!quantityValid(n)||!(Number(product.precio_venta)>0))return feedback(d,'Revisá el producto.','Seleccioná un producto con precio válido y una cantidad positiva.','warning');
@@ -429,15 +434,16 @@ function editOrder(v,p){
    selected=data;form.querySelector('#coSeleccionado').textContent=selected.nombre+' · '+dinero(selected.precio_venta);
    if(Number(form.elements.cantidad.value)!==n||form.elements.nota.value.trim()!==note){return;}
    if(units(n)>units(availability(selected).available)){updateAvailability();return;}
-   feedback(d,'');items.push({id_producto:selected.id_producto,nombre:selected.nombre,precio:Number(selected.precio_venta),cantidad:n,nota:note});selected=null;
+   feedback(d,'');items.push({id_producto:selected.id_producto,nombre:selected.nombre,precio:Number(selected.precio_venta),cantidad:n,nota:note,destino});selected=null;
    form.elements.buscar.value='';form.elements.cantidad.value='1';form.elements.nota.value='';form.querySelector('#coSeleccionado').textContent='Seleccioná un producto.';draw();
   }catch(err){if(live(v)&&d.open)feedback(d,'No se pudo verificar el stock.',err?.message||'Volvé a intentar.','warning');}
   finally{checking=false;updateAvailability();}
- };
- form.onsubmit=ev=>{ev.preventDefault();if(locked()||checking||!live(v))return;if(!items.length)return feedback(d,'Agregá productos.','Usá el botón Agregar a la comanda antes de enviarla.','warning');
-  const datos={lineas:items.map(({id_producto,cantidad,nota})=>({id_producto,cantidad,nota}))};
+ }
+ add.onclick=()=>addItem('COCINA');direct.onclick=()=>addItem('DIRECTA');
+ form.onsubmit=ev=>{ev.preventDefault();if(locked()||checking||!live(v))return;if(!items.length)return feedback(d,'Agregá productos.','Elegí Entrega directa o Enviar a cocina para agregar un producto.','warning');
+  const datos={lineas:items.map(({id_producto,cantidad,nota,destino})=>({id_producto,cantidad,nota,destino}))};
   if(!p){if(!form.elements.referencia.reportValidity())return;datos.tipo=form.elements.tipo.value;datos.referencia=form.elements.referencia.value.trim();if(!datos.referencia)return feedback(d,'Indicá la mesa o referencia.','','warning');}
-  operate(p?'AGREGAR':'CREAR',p,datos,d);
+  operate(p?'AGREGAR_DESTINOS':'CREAR_DESTINOS',p,datos,d);
  };
  draw();
 }
